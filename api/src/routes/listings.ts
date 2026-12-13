@@ -1,0 +1,158 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { q, one, tx } from '../db.js';
+import { config } from '../config.js';
+import { requireUser } from '../lib/auth.js';
+import { HttpError, badRequest, forbidden, notFound } from '../lib/errors.js';
+import { billing } from '../lib/billing.js';
+
+const ListingInput = z.object({
+  kind: z.enum(['zemljiste', 'kuca']),
+  title: z.string().trim().min(3, 'Naslov je prekratak').max(120),
+  description: z.string().trim().max(4000).default(''),
+  priceEur: z.coerce.number().int().positive('Upiši cijenu u eurima'),
+  parcelIds: z.array(z.coerce.number().int()).min(1, 'Odaberi barem jednu česticu').max(20),
+});
+
+const DOC_TYPES = ['osobna', 'zk_izvadak', 'punomoc'] as const;
+const ALLOWED_MIME = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/heic', 'image/webp']);
+
+/** Oglas s izvedenim stanjem: je li javno vidljiv i do kada traje pretplata. */
+export async function listingView(id: string) {
+  return one(
+    `SELECT l.*,
+            (SELECT max(s.current_period_end) FROM subscription s WHERE s.listing_id = l.id AND s.status = 'active') AS paid_until,
+            EXISTS (SELECT 1 FROM live_listing ll WHERE ll.id = l.id) AS is_live,
+            (SELECT json_agg(json_build_object('id', p.id, 'broj', p.broj, 'area_m2', p.area_m2, 'ko_name', k.name) ORDER BY p.broj)
+               FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id JOIN cadastral_municipality k ON k.id = p.ko_id
+               WHERE lp.listing_id = l.id) AS parcels,
+            (SELECT coalesce(json_agg(json_build_object('id', d.id, 'doc_type', d.doc_type, 'file_name', d.file_name, 'uploaded_at', d.uploaded_at)), '[]')
+               FROM verification_document d WHERE d.listing_id = l.id) AS documents
+     FROM listing l WHERE l.id = $1`,
+    [id],
+  );
+}
+
+async function ownListing(id: string, userId: string) {
+  const l = await one('SELECT * FROM listing WHERE id = $1', [id]);
+  if (!l) throw notFound('Oglas nije pronađen');
+  if (l.owner_id !== userId) throw forbidden('To nije tvoj oglas');
+  return l;
+}
+
+export async function listingRoutes(app: FastifyInstance) {
+  app.get('/api/listings/mine', { preHandler: requireUser }, async (req) => {
+    const rows = await q<{ id: string }>('SELECT id FROM listing WHERE owner_id = $1 ORDER BY created_at DESC', [req.user.id]);
+    return Promise.all(rows.map((r) => listingView(r.id)));
+  });
+
+  app.get('/api/listings/:id', { preHandler: requireUser }, async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    await ownListing(id, req.user.id);
+    return listingView(id);
+  });
+
+  app.post('/api/listings', { preHandler: requireUser }, async (req) => {
+    const body = ListingInput.parse(req.body);
+    const found = await q('SELECT id FROM parcel WHERE id = ANY($1)', [body.parcelIds]);
+    if (found.length !== new Set(body.parcelIds).size) throw badRequest('Neka od odabranih čestica ne postoji');
+    const taken = await one(
+      `SELECT p.broj FROM listing_parcel lp JOIN listing l ON l.id = lp.listing_id JOIN parcel p ON p.id = lp.parcel_id
+       WHERE lp.parcel_id = ANY($1) AND l.status IN ('pending_review', 'approved') LIMIT 1`,
+      [body.parcelIds],
+    );
+    if (taken) throw new HttpError(409, `Čestica ${taken.broj} je već u aktivnom oglasu`);
+    const id = await tx(async (c) => {
+      const r = await c.query(
+        `INSERT INTO listing (owner_id, kind, title, description, price_eur) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [req.user.id, body.kind, body.title, body.description, body.priceEur],
+      );
+      const lid = r.rows[0].id as string;
+      await c.query('INSERT INTO listing_parcel (listing_id, parcel_id) SELECT $1, unnest($2::bigint[]) ON CONFLICT DO NOTHING', [lid, body.parcelIds]);
+      return lid;
+    });
+    return listingView(id);
+  });
+
+  app.patch('/api/listings/:id', { preHandler: requireUser }, async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const l = await ownListing(id, req.user.id);
+    const body = z.object({
+      title: z.string().trim().min(3).max(120).optional(),
+      description: z.string().trim().max(4000).optional(),
+      priceEur: z.coerce.number().int().positive().optional(),
+      status: z.enum(['paused', 'sold', 'approved']).optional(),
+    }).parse(req.body);
+    if (body.status) {
+      const allowed: Record<string, string[]> = { approved: ['paused', 'sold'], paused: ['approved', 'sold'] };
+      if (!allowed[l.status]?.includes(body.status)) throw badRequest('Ta promjena statusa nije moguća');
+    }
+    await q(
+      `UPDATE listing SET title = coalesce($2, title), description = coalesce($3, description),
+              price_eur = coalesce($4, price_eur), status = coalesce($5, status), updated_at = now()
+       WHERE id = $1`,
+      [id, body.title ?? null, body.description ?? null, body.priceEur ?? null, body.status ?? null],
+    );
+    return listingView(id);
+  });
+
+  /** Dokument za provjeru vlasništva (osobna iskaznica, ZK izvadak, punomoć). */
+  app.post('/api/listings/:id/documents', { preHandler: requireUser }, async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const l = await ownListing(id, req.user.id);
+    if (!['draft', 'rejected'].includes(l.status)) throw badRequest('Dokumenti se mogu dodati samo prije slanja na provjeru');
+    const file = await req.file();
+    if (!file) throw badRequest('Nema datoteke');
+    const docType = (file.fields.doc_type as any)?.value as string;
+    if (!DOC_TYPES.includes(docType as any)) throw badRequest('Nepoznata vrsta dokumenta');
+    if (!ALLOWED_MIME.has(file.mimetype)) throw badRequest('Dopušteni su PDF i fotografije (JPG, PNG, HEIC, WEBP)');
+    const buf = await file.toBuffer();
+    const dir = path.resolve(config.uploadDir, id);
+    await mkdir(dir, { recursive: true });
+    const stored = path.join(dir, `${docType}-${randomUUID()}${path.extname(file.filename).slice(0, 6)}`);
+    await writeFile(stored, buf, { mode: 0o600 });
+    await q(
+      `INSERT INTO verification_document (listing_id, doc_type, file_name, stored_path, mime_type) VALUES ($1, $2, $3, $4, $5)`,
+      [id, docType, file.filename.slice(0, 200), stored, file.mimetype],
+    );
+    return listingView(id);
+  });
+
+  /** Pošalji na provjeru: traži osobnu i ZK izvadak. */
+  app.post('/api/listings/:id/submit', { preHandler: requireUser }, async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const l = await ownListing(id, req.user.id);
+    if (!['draft', 'rejected'].includes(l.status)) throw badRequest('Oglas je već poslan na provjeru');
+    const docs = await q<{ doc_type: string }>('SELECT DISTINCT doc_type FROM verification_document WHERE listing_id = $1', [id]);
+    const have = new Set(docs.map((d) => d.doc_type));
+    if (!have.has('osobna') || !have.has('zk_izvadak')) throw badRequest('Za provjeru trebaju osobna iskaznica i zemljišnoknjižni izvadak');
+    await q(`UPDATE listing SET status = 'pending_review', review_note = NULL, updated_at = now() WHERE id = $1`, [id]);
+    return listingView(id);
+  });
+
+  /** Pokreni mjesečnu pretplatu (u MVP-u testni način bez naplate). */
+  app.post('/api/listings/:id/subscribe', { preHandler: requireUser }, async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const l = await ownListing(id, req.user.id);
+    if (['sold'].includes(l.status)) throw badRequest('Oglas je označen kao prodan');
+    const active = await one(`SELECT 1 FROM subscription WHERE listing_id = $1 AND status = 'active' AND current_period_end > now()`, [id]);
+    if (active) throw badRequest('Pretplata je već aktivna');
+    const amount = config.subscriptionPriceEur;
+    const r = await billing().startSubscription(id, amount);
+    await q(
+      `INSERT INTO subscription (listing_id, provider, provider_ref, amount_eur, status, current_period_end) VALUES ($1, $2, $3, $4, 'active', $5)`,
+      [id, r.provider, r.providerRef, amount, r.periodEnd],
+    );
+    return { ...(await listingView(id)), redirectUrl: r.redirectUrl ?? null };
+  });
+
+  app.post('/api/listings/:id/unsubscribe', { preHandler: requireUser }, async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    await ownListing(id, req.user.id);
+    await q(`UPDATE subscription SET status = 'canceled' WHERE listing_id = $1 AND status = 'active'`, [id]);
+    return listingView(id);
+  });
+}

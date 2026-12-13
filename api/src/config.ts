@@ -1,0 +1,12 @@
+import 'dotenv/config';
+
+export const config = {
+  databaseUrl: process.env.DATABASE_URL ?? 'postgres://zemljica:zemljica@localhost:5432/zemljica',
+  jwtSecret: process.env.JWT_SECRET ?? 'dev-secret-promijeni-me',
+  port: Number(process.env.PORT ?? 8787),
+  uploadDir: process.env.UPLOAD_DIR ?? './uploads',
+  billingProvider: process.env.BILLING_PROVIDER ?? 'stub',
+  subscriptionPriceEur: Number(process.env.SUBSCRIPTION_PRICE_EUR ?? 15),
+  /** Minimalni zoom na kojem se iscrtavaju čestice (vektorske pločice). */
+  parcelMinZoom: 14,
+};

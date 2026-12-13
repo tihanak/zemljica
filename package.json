@@ -1,0 +1,24 @@
+{
+  "name": "zemljica",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Zemljica – katastarske čestice na prodaju izravno od provjerenih vlasnika (MVP)",
+  "workspaces": [
+    "api",
+    "web"
+  ],
+  "scripts": {
+    "db:up": "docker compose up -d db",
+    "db:down": "docker compose down",
+    "migrate": "npm run migrate -w api",
+    "import:varazdin": "npm run import -w api -- --preset varazdinska",
+    "seed": "npm run seed -w api",
+    "dev": "concurrently -n api,web -c green,yellow \"npm run dev -w api\" \"npm run dev -w web\"",
+    "test": "npm test -w api",
+    "typecheck": "npm run typecheck -w api && npm run typecheck -w web",
+    "build": "npm run build -w api && npm run build -w web"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

@@ -1,0 +1,121 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { q, one } from '../db.js';
+import { config } from '../config.js';
+import { notFound } from '../lib/errors.js';
+import { publicName } from '../lib/auth.js';
+
+/** Podaci o javnom oglasu na čestici (ako postoji). */
+const LISTING_FOR_PARCEL = `
+  SELECT l.id, l.kind, l.title, l.description, l.price_eur, l.verified_at, u.display_name AS owner_name,
+         (SELECT json_agg(json_build_object('id', p2.id, 'broj', p2.broj, 'area_m2', p2.area_m2) ORDER BY p2.broj)
+            FROM listing_parcel lp2 JOIN parcel p2 ON p2.id = lp2.parcel_id WHERE lp2.listing_id = l.id) AS parcels
+  FROM live_listing l
+  JOIN listing_parcel lp ON lp.listing_id = l.id
+  JOIN app_user u ON u.id = l.owner_id
+  WHERE lp.parcel_id = $1
+  LIMIT 1`;
+
+async function parcelDetails(id: number) {
+  const p = await one(
+    `SELECT p.id, p.broj, p.area_m2, p.land_use, p.ko_id, k.name AS ko_name, k.data_updated,
+            ST_AsGeoJSON(p.geom, 7)::json AS geometry,
+            ST_X(ST_PointOnSurface(p.geom)) AS lng, ST_Y(ST_PointOnSurface(p.geom)) AS lat,
+            (SELECT json_agg(DISTINCT b.use_name) FROM building b WHERE b.geom && p.geom AND ST_Intersects(ST_PointOnSurface(b.geom), p.geom)) AS buildings
+     FROM parcel p JOIN cadastral_municipality k ON k.id = p.ko_id
+     WHERE p.id = $1`,
+    [id],
+  );
+  if (!p) return undefined;
+  const l = await one(LISTING_FOR_PARCEL, [id]);
+  return {
+    ...p,
+    buildings: p.buildings ?? [],
+    listing: l ? { ...l, owner_name: publicName(l.owner_name) } : null,
+  };
+}
+
+export async function parcelRoutes(app: FastifyInstance) {
+  app.get('/api/ko', async () =>
+    q(`SELECT k.id, k.name, k.data_updated,
+              ST_XMin(k.extent) AS west, ST_YMin(k.extent) AS south, ST_XMax(k.extent) AS east, ST_YMax(k.extent) AS north,
+              (SELECT count(*)::int FROM parcel p WHERE p.ko_id = k.id) AS parcels
+       FROM cadastral_municipality k ORDER BY k.name`),
+  );
+
+  app.get('/api/parcels/at', async (req) => {
+    const { lng, lat } = z.object({ lng: z.coerce.number(), lat: z.coerce.number() }).parse(req.query);
+    const hit = await one<{ id: number }>(
+      `SELECT id FROM parcel WHERE ST_Intersects(geom, ST_SetSRID(ST_Point($1, $2), 4326)) ORDER BY ST_Area(geom) LIMIT 1`,
+      [lng, lat],
+    );
+    if (!hit) throw notFound('Na ovom mjestu nema čestice u učitanim katastarskim općinama');
+    return parcelDetails(hit.id);
+  });
+
+  app.get('/api/parcels/search', async (req) => {
+    const { ko, broj } = z.object({ ko: z.coerce.number().int(), broj: z.string().trim().min(1).max(20) }).parse(req.query);
+    return q(
+      `SELECT p.id, p.broj, p.area_m2, k.name AS ko_name,
+              ST_X(ST_PointOnSurface(p.geom)) AS lng, ST_Y(ST_PointOnSurface(p.geom)) AS lat
+       FROM parcel p JOIN cadastral_municipality k ON k.id = p.ko_id
+       WHERE p.ko_id = $1 AND (p.broj = $2 OR p.broj LIKE $2 || '/%')
+       ORDER BY length(p.broj), p.broj LIMIT 20`,
+      [ko, broj],
+    );
+  });
+
+  app.get('/api/parcels/:id', async (req) => {
+    const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
+    const p = await parcelDetails(id);
+    if (!p) throw notFound('Čestica nije pronađena');
+    return p;
+  });
+
+  /** Javni oglasi u području karte (za oznake s cijenom). */
+  app.get('/api/listings/live', async (req) => {
+    const { bbox } = z.object({ bbox: z.string().regex(/^-?[\d.]+(,-?[\d.]+){3}$/) }).parse(req.query);
+    const [w, s, e, n] = bbox.split(',').map(Number);
+    return q(
+      `SELECT l.id, l.kind, l.title, l.price_eur,
+              ST_X(ST_PointOnSurface(ST_Union(p.geom))) AS lng, ST_Y(ST_PointOnSurface(ST_Union(p.geom))) AS lat,
+              min(p.id) AS parcel_id
+       FROM live_listing l
+       JOIN listing_parcel lp ON lp.listing_id = l.id
+       JOIN parcel p ON p.id = lp.parcel_id
+       WHERE p.geom && ST_MakeEnvelope($1, $2, $3, $4, 4326)
+       GROUP BY l.id, l.kind, l.title, l.price_eur
+       LIMIT 500`,
+      [w, s, e, n],
+    );
+  });
+
+  /**
+   * Vektorske pločice (MVT) izravno iz PostGIS-a: slojevi "parcels" i "buildings".
+   * Čestica nosi for_sale=true ako je dio javnog oglasa.
+   */
+  app.get('/tiles/:z/:x/:y.pbf', async (req, reply) => {
+    const { z: zoom, x, y } = z.object({ z: z.coerce.number().int().min(0).max(22), x: z.coerce.number().int(), y: z.coerce.number().int() }).parse(req.params);
+    reply.header('Content-Type', 'application/vnd.mapbox-vector-tile');
+    reply.header('Cache-Control', 'public, max-age=60');
+    if (zoom < config.parcelMinZoom) return reply.send(Buffer.alloc(0));
+    const row = await one<{ tile: Buffer }>(
+      `WITH env AS (SELECT ST_TileEnvelope($1, $2, $3) AS e3857),
+       env4326 AS (SELECT ST_Transform(e3857, 4326) AS e FROM env),
+       live AS (SELECT lp.parcel_id FROM live_listing l JOIN listing_parcel lp ON lp.listing_id = l.id),
+       parcels AS (
+         SELECT p.id, p.broj, (p.id IN (SELECT parcel_id FROM live)) AS for_sale,
+                ST_AsMVTGeom(ST_Transform(p.geom, 3857), env.e3857, 4096, 64, true) AS geom
+         FROM parcel p, env, env4326 WHERE p.geom && env4326.e
+       ),
+       buildings AS (
+         SELECT b.id, ST_AsMVTGeom(ST_Transform(b.geom, 3857), env.e3857, 4096, 64, true) AS geom
+         FROM building b, env, env4326 WHERE $1 >= 16 AND b.geom && env4326.e
+       )
+       SELECT (SELECT coalesce(ST_AsMVT(parcels.*, 'parcels', 4096, 'geom'), '') FROM parcels WHERE geom IS NOT NULL)
+           || (SELECT coalesce(ST_AsMVT(buildings.*, 'buildings', 4096, 'geom'), '') FROM buildings WHERE geom IS NOT NULL) AS tile`,
+      [zoom, x, y],
+    );
+    return reply.send(row?.tile ?? Buffer.alloc(0));
+  });
+}

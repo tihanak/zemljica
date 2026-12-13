@@ -1,0 +1,118 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { q, one, tx } from '../db.js';
+import { publicName, requireUser } from '../lib/auth.js';
+import { badRequest, forbidden, notFound } from '../lib/errors.js';
+import { notify } from '../lib/notify.js';
+
+const Body = z.object({ body: z.string().trim().min(1, 'Poruka je prazna').max(4000) });
+
+/** Razgovori kupca i vlasnika. Nikad se ne otkrivaju e-mail ni telefon. */
+export async function messageRoutes(app: FastifyInstance) {
+  /** "Pošalji upit vlasniku": otvara (ili nastavlja) razgovor za javni oglas. */
+  app.post('/api/listings/:id/inquiries', { preHandler: requireUser }, async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const { body } = Body.parse(req.body);
+    const l = await one('SELECT id, owner_id, title FROM live_listing WHERE id = $1', [id]);
+    if (!l) throw notFound('Oglas nije aktivan');
+    if (l.owner_id === req.user.id) throw badRequest('Ne možeš poslati upit za vlastiti oglas');
+    const convId = await tx(async (c) => {
+      const r = await c.query(
+        `INSERT INTO conversation (listing_id, buyer_id) VALUES ($1, $2)
+         ON CONFLICT (listing_id, buyer_id) DO UPDATE SET listing_id = EXCLUDED.listing_id RETURNING id`,
+        [id, req.user.id],
+      );
+      await c.query('INSERT INTO message (conversation_id, sender_id, body) VALUES ($1, $2, $3)', [r.rows[0].id, req.user.id, body]);
+      return r.rows[0].id as string;
+    });
+    notify(l.owner_id, `Novi upit za oglas "${l.title}"`);
+    return { conversationId: convId };
+  });
+
+  app.get('/api/conversations', { preHandler: requireUser }, async (req) => {
+    const rows = await q(
+      `SELECT c.id, c.listing_id, l.title AS listing_title, l.price_eur,
+              (l.owner_id = $1) AS i_am_owner,
+              CASE WHEN l.owner_id = $1 THEN bu.display_name ELSE ow.display_name END AS other_name,
+              (SELECT p.broj FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id ORDER BY p.broj LIMIT 1) AS parcel_broj,
+              last.body AS last_body, last.created_at AS last_at,
+              (SELECT count(*)::int FROM message m WHERE m.conversation_id = c.id AND m.sender_id <> $1 AND m.read_at IS NULL) AS unread
+       FROM conversation c
+       JOIN listing l ON l.id = c.listing_id
+       JOIN app_user bu ON bu.id = c.buyer_id
+       JOIN app_user ow ON ow.id = l.owner_id
+       JOIN LATERAL (SELECT body, created_at FROM message m WHERE m.conversation_id = c.id ORDER BY created_at DESC LIMIT 1) last ON true
+       WHERE c.buyer_id = $1 OR l.owner_id = $1
+       ORDER BY last.created_at DESC`,
+      [req.user.id],
+    );
+    return rows.map((r) => ({ ...r, other_name: publicName(r.other_name) }));
+  });
+
+  async function participant(convId: string, userId: string) {
+    const c = await one(
+      `SELECT c.*, l.owner_id, l.title AS listing_title, l.price_eur, bu.display_name AS buyer_name, ow.display_name AS owner_name
+       FROM conversation c JOIN listing l ON l.id = c.listing_id
+       JOIN app_user bu ON bu.id = c.buyer_id JOIN app_user ow ON ow.id = l.owner_id
+       WHERE c.id = $1`,
+      [convId],
+    );
+    if (!c) throw notFound('Razgovor nije pronađen');
+    if (c.buyer_id !== userId && c.owner_id !== userId) throw forbidden();
+    return c;
+  }
+
+  app.get('/api/conversations/:id', { preHandler: requireUser }, async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const c = await participant(id, req.user.id);
+    await q('UPDATE message SET read_at = now() WHERE conversation_id = $1 AND sender_id <> $2 AND read_at IS NULL', [id, req.user.id]);
+    const messages = await q(
+      `SELECT id, body, created_at, read_at, (sender_id = $2) AS mine FROM message WHERE conversation_id = $1 ORDER BY created_at`,
+      [id, req.user.id],
+    );
+    const iAmOwner = c.owner_id === req.user.id;
+    return {
+      id: c.id,
+      listing_id: c.listing_id,
+      listing_title: c.listing_title,
+      price_eur: c.price_eur,
+      i_am_owner: iAmOwner,
+      other_name: publicName(iAmOwner ? c.buyer_name : c.owner_name),
+      messages,
+    };
+  });
+
+  app.post('/api/conversations/:id/messages', { preHandler: requireUser }, async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const { body } = Body.parse(req.body);
+    const c = await participant(id, req.user.id);
+    const m = await one(
+      'INSERT INTO message (conversation_id, sender_id, body) VALUES ($1, $2, $3) RETURNING id, body, created_at, read_at, true AS mine',
+      [id, req.user.id, body],
+    );
+    notify(c.owner_id === req.user.id ? c.buyer_id : c.owner_id, `Nova poruka: "${c.listing_title}"`);
+    return m;
+  });
+
+  // Spremljene čestice
+  app.get('/api/favorites', { preHandler: requireUser }, async (req) =>
+    q(
+      `SELECT p.id, p.broj, p.area_m2, k.name AS ko_name,
+              ST_X(ST_PointOnSurface(p.geom)) AS lng, ST_Y(ST_PointOnSurface(p.geom)) AS lat,
+              (SELECT l.price_eur FROM live_listing l JOIN listing_parcel lp ON lp.listing_id = l.id WHERE lp.parcel_id = p.id LIMIT 1) AS price_eur
+       FROM favorite f JOIN parcel p ON p.id = f.parcel_id JOIN cadastral_municipality k ON k.id = p.ko_id
+       WHERE f.user_id = $1 ORDER BY f.created_at DESC`,
+      [req.user.id],
+    ),
+  );
+  app.put('/api/favorites/:parcelId', { preHandler: requireUser }, async (req) => {
+    const { parcelId } = z.object({ parcelId: z.coerce.number().int() }).parse(req.params);
+    await q('INSERT INTO favorite (user_id, parcel_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [req.user.id, parcelId]);
+    return { ok: true };
+  });
+  app.delete('/api/favorites/:parcelId', { preHandler: requireUser }, async (req) => {
+    const { parcelId } = z.object({ parcelId: z.coerce.number().int() }).parse(req.params);
+    await q('DELETE FROM favorite WHERE user_id = $1 AND parcel_id = $2', [req.user.id, parcelId]);
+    return { ok: true };
+  });
+}
