@@ -59,7 +59,7 @@ npm run import -w api -- --zip ./ko-331325.zip # iz već preuzete datoteke
 
 `--all` preskače k.o. koje su već ažurne, pa se prekinut uvoz samo ponovno pokrene, a tjedno osvježavanje (npr. cron u nedjelju noću) uvozi samo ono što je DGU promijenio. Neuspjele k.o. zapisuju se u `api/.cache/import-errors.json` i uvoze se pri sljedećem pokretanju. Čestice koje su dio oglasa nikad se ne brišu.
 
-Za cijelu Hrvatsku (mjereno 13. 12. 2026.): oko 1,6 GB preuzimanja (paketi se brišu nakon uvoza), oko IMPORT_PARCELS čestica, baza oko IMPORT_SIZE, uvoz oko IMPORT_TIME na običnom poslužitelju. Za produkciju je dovoljan poslužitelj s 4 GB RAM-a i 40 GB diska.
+Za cijelu Hrvatsku (mjereno 13. 12. 2026.): oko 1,6 GB preuzimanja (paketi se brišu nakon uvoza), svih 3.502 k.o. s 14,56 milijuna čestica, baza 8,3 GB, uvoz oko 75 minuta s 3 paralelna preuzimanja. Dodir na česticu traje 5 do 45 ms, pločica karte 25 do 85 ms. Za produkciju je dovoljan poslužitelj s 4 GB RAM-a i 40 GB diska.
 
 **Druge zemlje** (Slovenija, BiH, Srbija) imaju svoje katastarske servise i formate. Uvoz za njih bit će zaseban modul pored `api/src/import/dgu.ts` koji puni iste tablice (`cadastral_municipality`, `parcel`, `building`), pa ostatak aplikacije ostaje isti.
 
