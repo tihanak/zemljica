@@ -1,13 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { fmtArea, fmtDate, fmtEur, useT } from '../i18n';
-import { api, type Ko, type Listing, type Parcel } from '../lib/api';
+import { api, photoUrl, type AppConfig, type Ko, type Listing, type Parcel } from '../lib/api';
 import { RequireLogin } from '../components/RequireLogin';
 import { TopBar } from '../components/TopBar';
 import { ParcelFinder } from './SearchOverlay';
+import { ParcelShape } from '../components/ParcelShape';
+import { NotesEditor } from '../components/NotesEditor';
+import { Icon } from '../components/Icon';
 import type { MessageKey } from '../i18n/hr';
 
-const SUB_PRICE = 15; // prikaz; stvarni iznos određuje poslužitelj (SUBSCRIPTION_PRICE_EUR)
+/** Postavke s poslužitelja (je li pretplata uključena). Zadano: osnovni oglas besplatan. */
+function useConfig() {
+  const [c, setC] = useState<AppConfig>({ subscriptionsEnabled: false, subscriptionPriceEur: 0 });
+  useEffect(() => { api<AppConfig>('/api/config').then(setC).catch(() => {}); }, []);
+  return c;
+}
 
 function StatusTag({ l }: { l: Listing }) {
   const t = useT();
@@ -53,6 +61,7 @@ export function NewListingScreen() {
   const [parcels, setParcels] = useState<{ id: number; broj: string; area_m2: number; ko_name: string }[]>([]);
   const [kind, setKind] = useState<'zemljiste' | 'kuca'>('zemljiste');
   const [title, setTitle] = useState('');
+  const [quote, setQuote] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +77,7 @@ export function NewListingScreen() {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      const l = await api<Listing>('/api/listings', { body: { kind, title, description, priceEur: Number(price.replace(/\D/g, '')), parcelIds: parcels.map((p) => p.id) } });
+      const l = await api<Listing>('/api/listings', { body: { kind, title, description, priceEur: Number(price.replace(/\D/g, '')), ownerQuote: quote || undefined, parcelIds: parcels.map((p) => p.id) } });
       nav(`/prodajem/${l.id}`, { replace: true });
     } catch (err: any) { setError(err.message); } finally { setBusy(false); }
   };
@@ -80,7 +89,7 @@ export function NewListingScreen() {
         <h3>{t('sell.step1')}</h3>
         <span className="hint">{t('sell.pickHint')}</span>
         {parcels.map((p) => (
-          <div key={p.id} className="row between" style={{ border: '2px solid var(--ink)', background: 'var(--lime)', padding: '8px 10px' }}>
+          <div key={p.id} className="row between" style={{ background: 'var(--peach)', borderRadius: 18, padding: '8px 8px 8px 14px' }}>
             <span><span className="mono" style={{ fontWeight: 600 }}>k.č. {p.broj}</span> · {p.ko_name} · <span className="mono">{fmtArea(p.area_m2)}</span></span>
             <button className="chip" onClick={() => setParcels(parcels.filter((x) => x.id !== p.id))}>{t('sell.remove')}</button>
           </div>
@@ -97,6 +106,11 @@ export function NewListingScreen() {
           {(['zemljiste', 'kuca'] as const).map((k) => (
             <button type="button" key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{t(`sell.kind.${k}`)}</button>
           ))}
+        </div>
+        <div className="field">
+          <label htmlFor="quote">{t('sell.quote')}</label>
+          <textarea id="quote" className="quote-input" maxLength={200} placeholder={t('sell.quotePh')} value={quote} onChange={(e) => setQuote(e.target.value)} />
+          <span className="hint">{t('sell.quoteHint')}</span>
         </div>
         <div className="field"><label htmlFor="title">{t('sell.titleLabel')}</label><input id="title" required minLength={3} maxLength={120} placeholder={t('sell.titlePh')} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
         <div className="field"><label htmlFor="desc">{t('sell.desc')}</label><textarea id="desc" maxLength={4000} placeholder={t('sell.descPh')} value={description} onChange={(e) => setDescription(e.target.value)} /></div>
@@ -140,6 +154,7 @@ function DocUpload({ listing, docType, onDone }: { listing: Listing; docType: 'o
 export function ListingScreen() {
   const t = useT();
   const { id } = useParams();
+  const cfg = useConfig();
   const [l, setL] = useState<Listing | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { api<Listing>(`/api/listings/${id}`).then(setL).catch((e) => setError(e.message)); }, [id]);
@@ -190,21 +205,30 @@ export function ListingScreen() {
         )}
       </section>
 
-      <section className="card">
-        <h3>{t('listing.subTitle')}</h3>
-        <span>{t('listing.subText', { price: SUB_PRICE })}</span>
-        {l.paid_until && new Date(l.paid_until) > new Date() ? (
-          <>
-            <span className="tag lime" style={{ alignSelf: 'flex-start' }}>{t('listing.subActive', { date: fmtDate(l.paid_until) })}</span>
-            <button className="btn" onClick={() => act('/unsubscribe')}>{t('listing.subCancel')}</button>
-          </>
-        ) : l.status !== 'sold' && (
-          <>
-            <button className="btn btn-lime btn-block" onClick={() => act('/subscribe')}>{t('listing.subStart')} · {SUB_PRICE} €</button>
-            <span className="hint">{t('listing.subTest')}</span>
-          </>
-        )}
-      </section>
+      <StoryCard listing={l} onChange={setL} />
+
+      {cfg.subscriptionsEnabled ? (
+        <section className="card">
+          <h3>{t('listing.subTitle')}</h3>
+          <span>{t('listing.subText', { price: cfg.subscriptionPriceEur })}</span>
+          {l.paid_until && new Date(l.paid_until) > new Date() ? (
+            <>
+              <span className="tag lime" style={{ alignSelf: 'flex-start' }}>{t('listing.subActive', { date: fmtDate(l.paid_until) })}</span>
+              <button className="btn" onClick={() => act('/unsubscribe')}>{t('listing.subCancel')}</button>
+            </>
+          ) : l.status !== 'sold' && (
+            <>
+              <button className="btn btn-lime btn-block" onClick={() => act('/subscribe')}>{t('listing.subStart')} · {cfg.subscriptionPriceEur} €</button>
+              <span className="hint">{t('listing.subTest')}</span>
+            </>
+          )}
+        </section>
+      ) : (
+        <section className="card olive">
+          <h3>{t('listing.freeTitle')}</h3>
+          <span style={{ fontSize: 14, lineHeight: 1.45 }}>{t('listing.freeText')}</span>
+        </section>
+      )}
 
       {['approved', 'paused'].includes(l.status) && (
         <div className="row" style={{ flexWrap: 'wrap' }}>
@@ -215,5 +239,61 @@ export function ListingScreen() {
         </div>
       )}
     </Page>
+  );
+}
+
+
+/** Priča zemljice: vlasnikova rečenica, fotografija u obliku čestice i bilješke nacrtane po čestici. */
+function StoryCard({ listing: l, onChange }: { listing: Listing; onChange: (l: Listing) => void }) {
+  const t = useT();
+  const [quote, setQuote] = useState(l.owner_quote ?? '');
+  const [saved, setSaved] = useState(false);
+  const [drawing, setDrawing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const photo = l.photo_path ? photoUrl(l.id, l.updated_at, true) : null;
+
+  const patch = async (body: object) => {
+    setError(null);
+    try { onChange(await api<Listing>(`/api/listings/${l.id}`, { method: 'PATCH', body })); return true; } catch (e: any) { setError(e.message); return false; }
+  };
+  const upload = async (f: File) => {
+    const form = new FormData();
+    form.append('file', f);
+    try { onChange(await api<Listing>(`/api/listings/${l.id}/photo`, { form })); setError(null); } catch (e: any) { setError(e.message); }
+  };
+
+  return (
+    <section className="card">
+      <h3>{t('listing.storyTitle')}</h3>
+      <div className="field">
+        <label htmlFor="q">{t('sell.quote')}</label>
+        <textarea id="q" className="quote-input" maxLength={200} placeholder={t('sell.quotePh')} value={quote} onChange={(e) => { setQuote(e.target.value); setSaved(false); }} />
+        <div className="row between">
+          <span className="hint">{t('sell.quoteHint')}</span>
+          <button className="chip" disabled={quote === (l.owner_quote ?? '')} onClick={async () => { if (await patch({ ownerQuote: quote })) setSaved(true); }}>
+            {saved ? t('listing.saved') : t('listing.save')}
+          </button>
+        </div>
+      </div>
+      <div className="photo-pick">
+        <div className="shape"><ParcelShape geometry={l.geometry} photoUrl={photo} notes={l.notes} /></div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
+          <span className="label">{t('listing.photo')}</span>
+          <span className="hint">{t('listing.photoHint')}</span>
+          <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" id="photo" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+          <label htmlFor="photo" className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', alignSelf: 'flex-start' }}>
+            <Icon name="camera" size={18} />{photo ? t('listing.photoChange') : t('listing.photoPick')}
+          </label>
+        </div>
+      </div>
+      <button className="btn btn-night btn-block" onClick={() => setDrawing(true)}>
+        <Icon name="pen" size={18} />{t('listing.draw')}{l.notes.length ? ` · ${t('listing.drawCount', { n: l.notes.length })}` : ''}
+      </button>
+      {error && <div className="error">{error}</div>}
+      {drawing && (
+        <NotesEditor geometry={l.geometry} photoUrl={photo} initial={l.notes} onClose={() => setDrawing(false)}
+          onSave={async (notes) => { if (await patch({ notes })) setDrawing(false); }} />
+      )}
+    </section>
   );
 }

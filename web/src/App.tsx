@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { LangContext, useT, type Lang } from './i18n';
+import { DEMO } from './lib/api';
 import { SessionProvider, useSession } from './lib/session';
 import { Icon } from './components/Icon';
 import { MapScreen } from './screens/MapScreen';
@@ -29,9 +30,11 @@ function BottomNav() {
 
 function Shell() {
   const loc = useLocation();
+  const t = useT();
   const inThread = /^\/poruke\/.+/.test(loc.pathname);
   return (
     <div className="app">
+      {DEMO && <div className="demo-banner">{t('demo.banner')}</div>}
       <main className="app-main">
         {/* karta ostaje montirana da se ne učitava ponovno pri promjeni kartice */}
         <div style={{ display: loc.pathname === '/' ? 'block' : 'none', position: 'absolute', inset: 0 }}>
@@ -55,8 +58,8 @@ function Shell() {
 }
 
 export function App() {
-  const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem('zemljica.lang') as Lang) || 'hr');
-  const value = useMemo(() => ({ lang, setLang: (l: Lang) => { localStorage.setItem('zemljica.lang', l); document.documentElement.lang = l; setLangState(l); } }), [lang]);
+  const [lang, setLangState] = useState<Lang>(() => { try { return (localStorage.getItem('zemljica.lang') as Lang) || 'hr'; } catch { return 'hr'; } });
+  const value = useMemo(() => ({ lang, setLang: (l: Lang) => { try { localStorage.setItem('zemljica.lang', l); } catch { /* */ } document.documentElement.lang = l; setLangState(l); } }), [lang]);
   return (
     <LangContext.Provider value={value}>
       <SessionProvider>

@@ -6,3 +6,5 @@ api/.cache/
 *.log
 .DS_Store
 *.tsbuildinfo
+web/dist-demo/
+web/public/demo/

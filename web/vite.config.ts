@@ -4,20 +4,24 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { brand } from './src/brand';
 
 const api = process.env.API_URL ?? 'http://localhost:8787';
+// Pregled bez poslužitelja (npm run build:demo): relativne putanje, bez service workera.
+const demo = process.env.VITE_DEMO === '1';
 
 export default defineConfig({
+  base: demo ? './' : '/',
+  build: { outDir: demo ? 'dist-demo' : 'dist' },
   plugins: [
     react(),
-    VitePWA({
+    !demo && VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg'],
       manifest: {
-        name: brand.name,
+        name: `${brand.name} ${brand.byline}`,
         short_name: brand.name,
         description: brand.tagline,
         lang: 'hr',
-        theme_color: brand.colors.ink,
-        background_color: brand.colors.ink,
+        theme_color: brand.colors.night,
+        background_color: brand.colors.night,
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',

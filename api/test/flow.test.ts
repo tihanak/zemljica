@@ -97,7 +97,7 @@ describe('tok: oglas, provjera, pretplata, upit', () => {
     expect(r.status).toBe(409);
   });
 
-  it('administrator odobrava, a oglas je javan tek uz pretplatu', async () => {
+  it('administrator odobrava i oglas je odmah javan (besplatni oglasi)', async () => {
     expect((await call('GET', '/api/admin/reviews', owner)).status).toBe(403);
     const adminToken = await register('admin');
     await q(`UPDATE app_user SET role = 'admin' WHERE email = $1`, [`admin-${run}@test.hr`]);
@@ -107,10 +107,8 @@ describe('tok: oglas, provjera, pretplata, upit', () => {
     expect(queue.some((l: any) => l.id === listingId)).toBe(true);
     const d = await call('POST', `/api/admin/listings/${listingId}/decision`, admin, { approve: true });
     expect(d.body.status).toBe('approved');
-    expect(d.body.is_live).toBe(false);
-
-    const sub = await call('POST', `/api/listings/${listingId}/subscribe`, owner);
-    expect(sub.body.is_live).toBe(true);
+    expect(d.body.is_live).toBe(true);
+    expect((await call('GET', '/api/config')).body.subscriptionsEnabled).toBe(false);
     const at = await call('GET', `/api/parcels/at?lng=${center.lng}&lat=${center.lat}`);
     expect(at.body.listing).toMatchObject({ id: listingId, price_eur: 20000, owner_name: 'vlasnik T.' });
     expect(JSON.stringify(at.body)).not.toContain('@test.hr');
@@ -132,10 +130,41 @@ describe('tok: oglas, provjera, pretplata, upit', () => {
     expect((await call('GET', `/api/conversations/${convId}`, stranger)).status).toBe(403);
   });
 
-  it('otkazana pretplata skriva oglas s karte', async () => {
-    await call('POST', `/api/listings/${listingId}/unsubscribe`, owner);
+  it('kad je pretplata uključena, oglas bez pretplate nije javan', async () => {
+    await q(`UPDATE app_setting SET value = 'true' WHERE key = 'require_subscription'`);
+    try {
+      let at = await call('GET', `/api/parcels/at?lng=${center.lng}&lat=${center.lat}`);
+      expect(at.body.listing).toBeNull();
+      await call('POST', `/api/listings/${listingId}/subscribe`, owner);
+      at = await call('GET', `/api/parcels/at?lng=${center.lng}&lat=${center.lat}`);
+      expect(at.body.listing?.id).toBe(listingId);
+      await call('POST', `/api/listings/${listingId}/unsubscribe`, owner);
+      at = await call('GET', `/api/parcels/at?lng=${center.lng}&lat=${center.lat}`);
+      expect(at.body.listing).toBeNull();
+    } finally {
+      await q(`UPDATE app_setting SET value = 'false' WHERE key = 'require_subscription'`);
+    }
+  });
+
+  it('vlasnikova rečenica, bilješke rukom i fotografija', async () => {
+    const notes = [{ t: 'line', pts: [[100, 100], [200, 150], [300, 120]] }, { t: 'text', x: 400, y: 300, s: 'smokva, 60 god.' }];
+    const r = await call('PATCH', `/api/listings/${listingId}`, owner, { ownerQuote: 'Tu je djed posadio prve masline.', notes });
+    expect(r.status).toBe(200);
+    expect((await call('PATCH', `/api/listings/${listingId}`, buyer, { ownerQuote: 'x' })).status).toBe(403);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const boundary = '----foto';
+    const payload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="z.png"\r\nContent-Type: image/png\r\n\r\n`), png, Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const up = await app.inject({ method: 'POST', url: `/api/listings/${listingId}/photo`, payload, headers: { 'content-type': `multipart/form-data; boundary=${boundary}`, authorization: `Bearer ${owner}` } });
+    expect(up.statusCode).toBe(200);
     const at = await call('GET', `/api/parcels/at?lng=${center.lng}&lat=${center.lat}`);
-    expect(at.body.listing).toBeNull();
+    expect(at.body.listing).toMatchObject({ owner_quote: 'Tu je djed posadio prve masline.', has_photo: true });
+    expect(at.body.listing.notes).toHaveLength(2);
+    expect(JSON.stringify(at.body)).not.toContain('photo_path');
+    const img = await app.inject({ method: 'GET', url: `/api/listings/${listingId}/photo` });
+    expect(img.statusCode).toBe(200);
+    expect(img.headers['content-type']).toBe('image/png');
   });
 
   it('vraća vektorsku pločicu sa česticama', async () => {

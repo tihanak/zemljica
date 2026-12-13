@@ -30,6 +30,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   });
 
   app.get('/api/health', async () => ({ ok: true }));
+  app.get('/api/config', async () => ({ subscriptionsEnabled: config.subscriptionsEnabled, subscriptionPriceEur: config.subscriptionPriceEur }));
   await app.register(authRoutes);
   await app.register(parcelRoutes);
   await app.register(listingRoutes);

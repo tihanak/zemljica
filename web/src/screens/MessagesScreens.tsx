@@ -66,12 +66,12 @@ function Thread() {
   return (
     <div className="overlay" style={{ position: 'absolute' }}>
       <div className="overlay-head">
-        <button onClick={() => nav('/poruke')} aria-label={t('common.back')} className="icon-btn" style={{ background: 'transparent' }}><Icon name="back" width={2.5} /></button>
+        <button onClick={() => nav('/poruke')} aria-label={t('common.back')} className="round-btn soft"><Icon name="back" width={2.5} /></button>
         {conv && (
           <div className="t">
-            <span className="mono" style={{ fontSize: 12, color: 'var(--lime)' }}>{conv.listing_title} · {fmtEur(conv.price_eur)}</span>
-            <h2 className="wide" style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>{conv.other_name}</h2>
-            <span style={{ fontSize: 12, color: 'var(--muted)' }}>{conv.i_am_owner ? t('messages.buyer') : t('messages.owner')}</span>
+            <span className="k">{conv.listing_title} · {fmtEur(conv.price_eur)}</span>
+            <h2>{conv.other_name}</h2>
+            <span className="s">{conv.i_am_owner ? t('messages.buyer') : t('messages.owner')}</span>
           </div>
         )}
       </div>
@@ -88,7 +88,7 @@ function Thread() {
       <form className="composer" onSubmit={send}>
         <label htmlFor="reply" className="sr-only">{t('messages.placeholder')}</label>
         <textarea id="reply" rows={1} placeholder={t('messages.placeholder')} value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} />
-        <button className="btn btn-primary">{t('messages.send')}</button>
+        <button className="btn btn-ember">{t('messages.send')}</button>
       </form>
     </div>
   );

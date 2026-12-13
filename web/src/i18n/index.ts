@@ -23,3 +23,14 @@ export const fmtEur = (n: number, lang: Lang = 'hr') =>
 export const fmtShortEur = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k €` : `${n} €`);
 export const fmtArea = (n: number) => new Intl.NumberFormat('hr-HR', { maximumFractionDigits: 0 }).format(n) + ' m²';
 export const fmtDate = (d: string | Date) => new Intl.DateTimeFormat('hr-HR', { day: 'numeric', month: 'numeric', year: 'numeric' }).format(new Date(d));
+
+/** Dativ imena za gumb "Javi se Ivani / Marku". Gruba pravila, dovoljno za imena. */
+export function dative(name: string, lang: Lang = 'hr'): string {
+  const first = name.split(' ')[0];
+  if (lang !== 'hr') return first;
+  if (/a$/i.test(first)) return first.slice(0, -1) + 'i';
+  if (/o$/i.test(first)) return first.slice(0, -1) + 'u';
+  if (/e$/i.test(first)) return first.slice(0, -1) + 'i';
+  if (/[bcčćdđfghjklmnprsštvzž]$/i.test(first)) return first + 'u';
+  return first;
+}

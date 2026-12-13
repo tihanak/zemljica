@@ -11,6 +11,7 @@
     "migrate": "tsx src/migrate.ts",
     "import": "tsx src/import/cli.ts",
     "seed": "tsx src/seed.ts",
+    "export:demo": "tsx src/tools/export-demo.ts",
     "test": "vitest run"
   },
   "dependencies": {

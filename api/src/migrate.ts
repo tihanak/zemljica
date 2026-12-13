@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { pool } from './db.js';
+import { config } from './config.js';
 
 const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../migrations');
 
@@ -26,6 +27,11 @@ export async function migrate(log = console.log) {
       c.release();
     }
   }
+  // postavka iz .env -> baza (pogled live_listing je čita)
+  await pool.query(
+    `INSERT INTO app_setting (key, value) VALUES ('require_subscription', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [String(config.subscriptionsEnabled)],
+  );
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

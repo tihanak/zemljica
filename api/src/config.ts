@@ -7,6 +7,8 @@ export const config = {
   uploadDir: process.env.UPLOAD_DIR ?? './uploads',
   billingProvider: process.env.BILLING_PROVIDER ?? 'stub',
   subscriptionPriceEur: Number(process.env.SUBSCRIPTION_PRICE_EUR ?? 15),
+  /** Za početak su oglasi besplatni: pretplata se traži tek kad se ovo uključi (true). */
+  subscriptionsEnabled: (process.env.SUBSCRIPTIONS_ENABLED ?? 'false') === 'true',
   /** Minimalni zoom na kojem se iscrtavaju čestice (vektorske pločice). */
   parcelMinZoom: 14,
 };

@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { fmtArea, fmtDate, fmtEur, useT } from '../i18n';
-import { api, type Parcel } from '../lib/api';
+import { fmtArea, fmtEur, useT } from '../i18n';
+import { api, photoUrl, type Parcel } from '../lib/api';
 import { useSession } from '../lib/session';
 import { Icon } from '../components/Icon';
+import { Rich } from '../components/Rich';
+import { ParcelShape } from '../components/ParcelShape';
 import { brand } from '../brand';
 
-const titleCase = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
+export const titleCase = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 
 export function useFavorite(parcelId: number) {
   const { me } = useSession();
@@ -21,75 +23,74 @@ export function useFavorite(parcelId: number) {
     await api(`/api/favorites/${parcelId}`, { method: saved ? 'DELETE' : 'PUT' });
     setSaved(!saved);
   };
-  return { saved, toggle };
+  return { saved, toggle, setSaved };
 }
 
-export function ParcelSheet({ parcel: p, onClose, onInquiry, onSell }: { parcel: Parcel; onClose: () => void; onInquiry: () => void; onSell: () => void }) {
+/** Donja kartica (Z-Karta): rečenica vlasnika prva, oblik čestice, cijena i "Upoznaj zemljicu". */
+export function ParcelSheet({ parcel: p, onClose, onMeet, onSell }: { parcel: Parcel; onClose: () => void; onMeet: () => void; onSell: () => void }) {
   const t = useT();
   const l = p.listing;
   const { saved, toggle } = useFavorite(p.id);
-  const use = p.land_use.length ? p.land_use.map((u) => titleCase(u.name)).join(', ') : '—';
-  const buildings = p.buildings.length ? p.buildings.map(titleCase).join(', ') : t('parcel.none');
-  const others = l?.parcels.filter((x) => x.id !== p.id) ?? [];
+  const use = p.land_use.length ? titleCase(p.land_use[0].name) : null;
+  const area = l ? l.parcels.reduce((s, x) => s + x.area_m2, 0) : p.area_m2;
+  const first = l?.owner_name.split(' ')[0] ?? '';
 
   return (
-    <section className={'sheet' + (l ? '' : ' light')} aria-label={`${t('parcel.kc')} ${p.broj}`}>
-      <div className="head">
-        <span className={'tag ' + (l ? 'lime' : '')} style={l ? { border: 0 } : undefined}>{l ? t('parcel.forSale') : t('parcel.notForSale')}</span>
-        <button onClick={onClose} aria-label={t('parcel.close')} className="icon-btn" style={{ background: 'transparent', color: 'inherit' }}>
-          <Icon name="close" size={20} width={2.5} />
-        </button>
+    <section className="sheet" aria-label={`${t('parcel.kc')} ${p.broj}`}>
+      <div className="grab" />
+      <div className="row between" style={{ alignItems: 'flex-start' }}>
+        <span className="who">
+          {l ? <Rich text={t('parcel.sells', { name: first })} /> : <>{t('parcel.notForSale')} · K.O. {titleCase(p.ko_name)}</>}
+        </span>
+        <div className="row" style={{ gap: 6 }}>
+          <button className="round-btn white" style={{ width: 38, height: 38, boxShadow: 'none', background: saved ? brand.colors.ember : brand.colors.paper }}
+            aria-label={saved ? t('parcel.unsave') : t('parcel.save')} aria-pressed={saved} onClick={toggle}>
+            <Icon name="bookmark" size={18} />
+          </button>
+          <button className="round-btn white" style={{ width: 38, height: 38, boxShadow: 'none', background: brand.colors.paper }} aria-label={t('parcel.close')} onClick={onClose}>
+            <Icon name="close" size={18} width={2.5} />
+          </button>
+        </div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <span className="kc">{t('parcel.kc')} {p.broj} · K.O. {p.ko_name}</span>
-        <h2>{l ? l.title : `${t('parcel.kc')} ${p.broj}`}</h2>
-        {l && <span className="price">{fmtEur(l.price_eur)}</span>}
-      </div>
-
-      <div className="facts">
-        <div><div className="k">{t('parcel.area')}</div><div className="v mono">{fmtArea(p.area_m2)}</div></div>
-        <div><div className="k">{t('parcel.use')}</div><div className="v">{use}</div></div>
-        <div><div className="k">{t('parcel.buildings')}</div><div className="v">{buildings}</div></div>
-        <div><div className="k">K.O. / MB</div><div className="v mono">{p.ko_id}</div></div>
-      </div>
-
-      {l && (
-        <>
-          {l.description && <p className="desc">{l.description}</p>}
-          {others.length > 0 && (
-            <span className="small">{t('parcel.alsoParcels')}: <span className="mono">{others.map((o) => o.broj).join(', ')}</span></span>
+      <div className="row" style={{ gap: 14, alignItems: 'center' }}>
+        <div style={{ width: 104, height: 96, flex: 'none', cursor: l ? 'pointer' : undefined }} onClick={l ? onMeet : undefined}>
+          <ParcelShape geometry={l?.geometry ?? p.geometry} photoUrl={l?.has_photo ? photoUrl(l.id, l.updated_at) : null} glow={!!l} />
+        </div>
+        <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {l ? (
+            <p className="quote">„{l.owner_quote || l.title}”</p>
+          ) : (
+            <p className="quote" style={{ fontSize: 17, fontWeight: 700 }}>{t('parcel.notForSaleText')}</p>
           )}
-          <div className="verified">
-            <Icon name="shield" stroke={brand.colors.lime} />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <span style={{ fontSize: 13, fontWeight: 700 }}>{t('parcel.verifiedOwner', { name: l.owner_name })}</span>
-              <span className="small">{t('parcel.verifiedHow', { date: fmtDate(l.verified_at) })}</span>
-            </div>
-          </div>
-        </>
+        </div>
+      </div>
+
+      <div className="row wrap" style={{ gap: 6 }}>
+        <span className="pill night mono">{t('parcel.kc')} {p.broj}{l && l.parcels.length > 1 ? ` +${l.parcels.length - 1}` : ''}</span>
+        <span className="pill mono">{fmtArea(area)}</span>
+        {use && <span className="pill sea">{use}</span>}
+        {l && <span className="pill peach">{l.kind === 'kuca' ? t('sell.kind.kuca') : t('sell.kind.zemljiste')}</span>}
+      </div>
+
+      {l && l.notes.length > 0 && (
+        <button className="hand" onClick={onMeet} style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', fontSize: 22, color: brand.colors.emberDeep }}>
+          {t('parcel.notes', { n: l.notes.length })}
+        </button>
       )}
 
-      <div style={{ display: 'flex', gap: 8 }}>
-        {l ? (
-          <button className="btn btn-lime" style={{ flex: 1, minHeight: 52, border: 0, fontSize: 16 }} onClick={onInquiry}>{t('parcel.sendInquiry')}</button>
-        ) : (
-          <button className="btn btn-primary" style={{ flex: 1, minHeight: 52 }} onClick={onSell}>{t('parcel.ownerCta')}</button>
-        )}
-        <button
-          className={'btn ' + (l ? 'btn-ghost-dark' : '')}
-          style={{ width: 52, minHeight: 52, padding: 0, background: saved ? brand.colors.lime : undefined, color: saved ? brand.colors.ink : undefined }}
-          aria-label={saved ? t('parcel.unsave') : t('parcel.save')} aria-pressed={saved} onClick={toggle}
-        >
-          <Icon name="bookmark" size={20} />
-        </button>
-      </div>
+      {l ? (
+        <div className="row between" style={{ gap: 10 }}>
+          <span className="price">{fmtEur(l.price_eur)}</span>
+          <button className="btn btn-ember" style={{ minHeight: 50 }} onClick={onMeet}>{t('parcel.meet')} →</button>
+        </div>
+      ) : (
+        <button className="btn btn-night btn-block" onClick={onSell}>{t('parcel.ownerCta')}</button>
+      )}
 
-      <div className="row between" style={{ flexWrap: 'wrap' }}>
-        {l && <span className="small">{t('parcel.noAgency')}</span>}
-        <a className="small" href="https://oss.uredjenazemlja.hr/" target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>
-          {t('parcel.official')} ↗
-        </a>
+      <div className="row between wrap" style={{ fontSize: 12, color: brand.colors.muted }}>
+        {l ? <span>{t('parcel.noAgency')}</span> : <span>K.O. {p.ko_name} · {p.ko_id}</span>}
+        <a href="https://oss.uredjenazemlja.hr/" target="_blank" rel="noreferrer">{t('parcel.official')} ↗</a>
       </div>
     </section>
   );

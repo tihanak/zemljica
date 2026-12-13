@@ -49,8 +49,8 @@ export function SearchOverlay({ kos, onClose, onPick }: { kos: Ko[]; onClose: ()
   return (
     <section className="overlay" role="dialog" aria-modal="true" aria-label={t('search.title')}>
       <div className="overlay-head">
-        <button onClick={onClose} aria-label={t('common.back')} className="icon-btn" style={{ background: 'transparent' }}><Icon name="back" width={2.5} /></button>
-        <div className="t"><h2 className="wide" style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>{t('search.title')}</h2></div>
+        <button onClick={onClose} aria-label={t('common.back')} className="round-btn soft"><Icon name="back" width={2.5} /></button>
+        <div className="t"><span className="k">{t('search.ko')} · k.č.</span><h2>{t('search.title')}</h2></div>
       </div>
       <div className="overlay-body">
         <ParcelFinder kos={kos} onPick={(h) => onPick(h.id)} />

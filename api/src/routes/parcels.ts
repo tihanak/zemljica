@@ -8,6 +8,8 @@ import { publicName } from '../lib/auth.js';
 /** Podaci o javnom oglasu na čestici (ako postoji). */
 const LISTING_FOR_PARCEL = `
   SELECT l.id, l.kind, l.title, l.description, l.price_eur, l.verified_at, u.display_name AS owner_name,
+         l.owner_quote, l.notes, (l.photo_path IS NOT NULL) AS has_photo, l.updated_at,
+         (SELECT ST_AsGeoJSON(ST_Union(p3.geom), 7)::json FROM listing_parcel lp3 JOIN parcel p3 ON p3.id = lp3.parcel_id WHERE lp3.listing_id = l.id) AS geometry,
          (SELECT json_agg(json_build_object('id', p2.id, 'broj', p2.broj, 'area_m2', p2.area_m2) ORDER BY p2.broj)
             FROM listing_parcel lp2 JOIN parcel p2 ON p2.id = lp2.parcel_id WHERE lp2.listing_id = l.id) AS parcels
   FROM live_listing l
@@ -79,7 +81,7 @@ export async function parcelRoutes(app: FastifyInstance) {
     return q(
       `SELECT l.id, l.kind, l.title, l.price_eur,
               ST_X(ST_PointOnSurface(ST_Union(p.geom))) AS lng, ST_Y(ST_PointOnSurface(ST_Union(p.geom))) AS lat,
-              min(p.id) AS parcel_id
+              min(p.id) AS parcel_id, array_to_json(array_agg(p.id ORDER BY p.id)) AS parcel_ids
        FROM live_listing l
        JOIN listing_parcel lp ON lp.listing_id = l.id
        JOIN parcel p ON p.id = lp.parcel_id
@@ -104,7 +106,7 @@ export async function parcelRoutes(app: FastifyInstance) {
        env4326 AS (SELECT ST_Transform(e3857, 4326) AS e FROM env),
        live AS (SELECT lp.parcel_id FROM live_listing l JOIN listing_parcel lp ON lp.listing_id = l.id),
        parcels AS (
-         SELECT p.id, p.broj, (p.id IN (SELECT parcel_id FROM live)) AS for_sale,
+         SELECT p.id, p.broj, (p.id IN (SELECT parcel_id FROM live)) AS for_sale, p.land_use->0->>'name' AS use,
                 ST_AsMVTGeom(ST_Transform(p.geom, 3857), env.e3857, 4096, 64, true) AS geom
          FROM parcel p, env, env4326 WHERE p.geom && env4326.e
        ),

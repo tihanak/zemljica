@@ -12,11 +12,14 @@ const paths: Record<string, string> = {
   check: 'M5 12l5 5 9-11',
   layers: 'M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5',
   external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
+  pen: 'M4 20l4-1 11-11-3-3L5 16z',
+  undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
+  camera: 'M4 7h4l2-3h4l2 3h4v12H4zM12 10a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z',
 };
 
 export function Icon({ name, size = 22, stroke = 'currentColor', width = 2 }: { name: keyof typeof paths | string; size?: number; stroke?: string; width?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={width} aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={paths[name]} />
     </svg>
   );
