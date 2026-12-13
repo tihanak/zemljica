@@ -8,7 +8,7 @@ import { publicName } from '../lib/auth.js';
 /** Podaci o javnom oglasu na čestici (ako postoji). */
 const LISTING_FOR_PARCEL = `
   SELECT l.id, l.kind, l.title, l.description, l.price_eur, l.verified_at, u.display_name AS owner_name,
-         l.owner_quote, l.notes, (l.photo_path IS NOT NULL) AS has_photo, l.updated_at,
+         l.owner_quote, l.notes, (SELECT coalesce(json_agg(ph.id ORDER BY ph.pos, ph.created_at), '[]') FROM listing_photo ph WHERE ph.listing_id = l.id) AS photos, l.updated_at,
          (SELECT ST_AsGeoJSON(ST_Union(p3.geom), 7)::json FROM listing_parcel lp3 JOIN parcel p3 ON p3.id = lp3.parcel_id WHERE lp3.listing_id = l.id) AS geometry,
          (SELECT json_agg(json_build_object('id', p2.id, 'broj', p2.broj, 'area_m2', p2.area_m2) ORDER BY p2.broj)
             FROM listing_parcel lp2 JOIN parcel p2 ON p2.id = lp2.parcel_id WHERE lp2.listing_id = l.id) AS parcels

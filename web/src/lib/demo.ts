@@ -6,7 +6,7 @@
 import { ApiError, demoPhotos, getToken, type Note } from './api';
 
 const BASE = import.meta.env.BASE_URL;
-const KEY = 'zemljica.demo.v1';
+const KEY = 'zemljica.demo.v3';
 
 type Feature = GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon, { id: number; broj: string; ko: number; a: number; use: string; lu: [string, number][] }>;
 type BFeature = GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon, { use: string | null }>;
@@ -18,7 +18,7 @@ interface Doc { id: string; doc_type: 'osobna' | 'zk_izvadak' | 'punomoc'; file_
 interface L {
   id: string; owner_id: string; kind: 'kuca' | 'zemljiste'; title: string; description: string; price_eur: number;
   status: 'draft' | 'pending_review' | 'approved' | 'rejected' | 'paused' | 'sold'; review_note: string | null; verified_at: string | null;
-  owner_quote: string | null; notes: Note[]; has_photo: boolean; updated_at: string; created_at: string; parcel_ids: number[]; documents: Doc[];
+  owner_quote: string | null; notes: Note[]; photos: string[]; updated_at: string; created_at: string; parcel_ids: number[]; documents: Doc[];
 }
 interface Conv { id: string; listing_id: string; buyer_id: string; owner_id: string; created_at: string }
 interface Msg { id: string; conversation_id: string; sender_id: string; body: string; created_at: string; read_at: string | null }
@@ -31,6 +31,10 @@ function load() {
     const get = (f: string) => fetch(`${BASE}demo/${f}`).then((r) => r.json());
     const [p, b, kos, examples] = await Promise.all([get('cestice.json'), get('zgrade.json'), get('ko.json'), get('oglasi.json')]);
     const list = p.features as Feature[];
+    // fotografije primjera kao blob: (ugrađeni pregled dopušta samo data:/blob: slike)
+    await Promise.all((examples as Example[]).filter((ex) => ex.photo).map(async (ex) => {
+      try { demoPhotos.set(`ex-${ex.id}`, URL.createObjectURL(await (await fetch(`${BASE}demo/${ex.photo}`)).blob())); } catch { /* bez fotografije */ }
+    }));
     return { parcels: new Map(list.map((f) => [f.properties.id, f])), list, buildings: b.features, kos, examples };
   })();
   return data;
@@ -80,11 +84,10 @@ async function seed(): Promise<State> {
   const listings: L[] = examples.map((ex, i) => {
     const owner: User = { id: `u-${i}`, email: `vlasnik${i + 1}@primjer.hr`, password: '', display_name: ex.owner_name, role: 'user' };
     users.push(owner);
-    if (ex.photo) try { localStorage.setItem(`zemljica.demo.photo.${ex.id}`, `${BASE}demo/${ex.photo}`); } catch { /* */ }
     return {
       id: ex.id, owner_id: owner.id, kind: ex.kind, title: ex.title, description: ex.description, price_eur: ex.price_eur,
       status: 'approved', review_note: null, verified_at: ago(3 + i * 4), owner_quote: ex.owner_quote, notes: ex.notes,
-      has_photo: !!ex.photo, updated_at: ago(2), created_at: ago(10 + i), parcel_ids: ex.parcel_ids,
+      photos: ex.photo ? [`ex-${ex.id}`] : [], updated_at: ago(2), created_at: ago(10 + i), parcel_ids: ex.parcel_ids,
       documents: [{ id: uid(), doc_type: 'osobna', file_name: 'osobna.jpg', uploaded_at: ago(12) }, { id: uid(), doc_type: 'zk_izvadak', file_name: 'zk-izvadak.pdf', uploaded_at: ago(12) }],
     };
   });
@@ -105,6 +108,9 @@ async function db(): Promise<State> {
   let raw: string | null = null;
   try { raw = localStorage.getItem(KEY); } catch { /* bez spremanja */ }
   state = raw ? JSON.parse(raw) : await seed();
+  for (const l of state!.listings) for (const pid of l.photos) {
+    if (!demoPhotos.has(pid)) try { const u = localStorage.getItem(`zemljica.demo.photo.${pid}`); if (u) demoPhotos.set(pid, u); } catch { /* */ }
+  }
   save();
   return state!;
 }
@@ -134,7 +140,7 @@ async function listingView(s: State, l: L) {
   return {
     id: l.id, owner_id: l.owner_id, kind: l.kind, title: l.title, description: l.description, price_eur: l.price_eur, status: l.status,
     review_note: l.review_note, verified_at: l.verified_at, paid_until: null, is_live: isLive(l), owner_quote: l.owner_quote, notes: l.notes,
-    photo_path: l.has_photo ? 'demo' : null, updated_at: l.updated_at, geometry: union(fs), documents: l.documents,
+    photos: l.photos, updated_at: l.updated_at, geometry: union(fs), documents: l.documents,
     parcels: await Promise.all(fs.map(async (f) => ({ id: f.properties.id, broj: f.properties.broj, area_m2: f.properties.a, ko_name: await koName(f.properties.ko) }))),
   };
 }
@@ -157,7 +163,7 @@ async function parcelView(s: State, f: Feature) {
     listing = {
       id: l.id, kind: l.kind, title: l.title, description: l.description, price_eur: l.price_eur, verified_at: l.verified_at,
       owner_name: publicName(owner.display_name), parcels: fs.map((x) => ({ id: x.properties.id, broj: x.properties.broj, area_m2: x.properties.a })),
-      owner_quote: l.owner_quote, notes: l.notes, has_photo: l.has_photo, updated_at: l.updated_at, geometry: union(fs),
+      owner_quote: l.owner_quote, notes: l.notes, photos: l.photos, updated_at: l.updated_at, geometry: union(fs),
     };
   }
   return {
@@ -203,7 +209,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
   await new Promise((r) => setTimeout(r, 60)); // da se osjeti mreža
 
   // --- opće ---
-  if (P === '/api/config') return out({ subscriptionsEnabled: false, subscriptionPriceEur: 0 });
+  if (P === '/api/config') return out({ subscriptionsEnabled: false, subscriptionPriceEur: 0, freePhotos: 10 });
   if (P === '/api/ko') return out((await load()).kos);
 
   // --- prijava ---
@@ -273,7 +279,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     if (taken) throw err(409, 'Za tu česticu već postoji oglas');
     const l: L = {
       id: uid(), owner_id: u.id, kind: b.kind, title: String(b.title).trim(), description: b.description ?? '', price_eur: Number(b.priceEur),
-      status: 'draft', review_note: null, verified_at: null, owner_quote: b.ownerQuote || null, notes: [], has_photo: false,
+      status: 'draft', review_note: null, verified_at: null, owner_quote: b.ownerQuote || null, notes: [], photos: [],
       updated_at: now(), created_at: now(), parcel_ids: ids, documents: [],
     };
     s.listings.push(l);
@@ -331,15 +337,26 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       l.status = 'pending_review'; l.review_note = null;
       return out(await listingView(s, l));
     }
-    if (sub === '/photo') {
+    if (sub === '/photos' || sub === '/photo') {
+      if (l.photos.length >= 10) throw err(400, 'Osnovni oglas ima najviše 10 fotografija');
       const f = opts.form?.get('file') as File | null;
       if (!f || !/^image\/(jpeg|png|webp)$/.test(f.type)) throw err(400, 'Fotografija mora biti JPG, PNG ili WebP');
       const url = await shrink(f);
-      demoPhotos.set(l.id, url);
-      try { localStorage.setItem(`zemljica.demo.photo.${l.id}`, url); } catch { /* ostaje do zatvaranja stranice */ }
-      l.has_photo = true; l.updated_at = now();
+      const pid = uid();
+      demoPhotos.set(pid, url);
+      try { localStorage.setItem(`zemljica.demo.photo.${pid}`, url); } catch { /* ostaje do zatvaranja stranice */ }
+      l.photos.push(pid); l.updated_at = now();
       return out(await listingView(s, l));
     }
+  }
+  if ((m = P.match(/^\/api\/listings\/([\w-]+)\/photos\/([\w-]+)$/)) && method === 'DELETE') {
+    const u = needMe(s);
+    const l = s.listings.find((x) => x.id === m![1] && x.owner_id === u.id);
+    if (!l) throw err(404, 'Oglas ne postoji');
+    l.photos = l.photos.filter((p) => p !== m![2]);
+    try { localStorage.removeItem(`zemljica.demo.photo.${m[2]}`); } catch { /* */ }
+    l.updated_at = now();
+    return out(await listingView(s, l));
   }
 
   // --- poruke ---

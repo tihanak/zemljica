@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -33,13 +33,15 @@ const ALLOWED_MIME = new Set(['application/pdf', 'image/jpeg', 'image/png', 'ima
 /** Oglas s izvedenim stanjem: je li javno vidljiv i do kada traje pretplata. */
 export async function listingView(id: string) {
   return one(
-    `SELECT l.*,
+    `SELECT l.id, l.owner_id, l.kind, l.title, l.description, l.price_eur, l.status, l.review_note, l.verified_at,
+            l.owner_quote, l.notes, l.created_at, l.updated_at,
             (SELECT max(s.current_period_end) FROM subscription s WHERE s.listing_id = l.id AND s.status = 'active') AS paid_until,
             EXISTS (SELECT 1 FROM live_listing ll WHERE ll.id = l.id) AS is_live,
             (SELECT ST_AsGeoJSON(ST_Union(p.geom), 7)::json FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id) AS geometry,
             (SELECT json_agg(json_build_object('id', p.id, 'broj', p.broj, 'area_m2', p.area_m2, 'ko_name', k.name) ORDER BY p.broj)
                FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id JOIN cadastral_municipality k ON k.id = p.ko_id
                WHERE lp.listing_id = l.id) AS parcels,
+            (SELECT coalesce(json_agg(ph.id ORDER BY ph.pos, ph.created_at), '[]') FROM listing_photo ph WHERE ph.listing_id = l.id) AS photos,
             (SELECT coalesce(json_agg(json_build_object('id', d.id, 'doc_type', d.doc_type, 'file_name', d.file_name, 'uploaded_at', d.uploaded_at)), '[]')
                FROM verification_document d WHERE d.listing_id = l.id) AS documents
      FROM listing l WHERE l.id = $1`,
@@ -149,10 +151,12 @@ export async function listingRoutes(app: FastifyInstance) {
     return listingView(id);
   });
 
-  /** Fotografija zemljice. Na karti se izrezuje u stvarni oblik čestice. */
-  app.post('/api/listings/:id/photo', { preHandler: requireUser }, async (req) => {
+  /** Fotografije oglasa (galerija). /photo je stari naziv istog poziva. */
+  const addPhoto = async (req: any) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     await ownListing(id, req.user.id);
+    const [{ n }] = await q<{ n: number }>('SELECT count(*)::int AS n FROM listing_photo WHERE listing_id = $1', [id]);
+    if (n >= config.freePhotos) throw badRequest(`Osnovni oglas ima najviše ${config.freePhotos} fotografija`);
     const file = await req.file();
     if (!file) throw badRequest('Nema datoteke');
     const ext = PHOTO_MIME[file.mimetype];
@@ -161,24 +165,39 @@ export async function listingRoutes(app: FastifyInstance) {
     await mkdir(dir, { recursive: true });
     const stored = path.join(dir, `foto-${randomUUID()}${ext}`);
     await writeFile(stored, await file.toBuffer());
-    await q('UPDATE listing SET photo_path = $2, photo_mime = $3, updated_at = now() WHERE id = $1', [id, stored, file.mimetype]);
+    await q('INSERT INTO listing_photo (listing_id, path, mime, pos) VALUES ($1, $2, $3, $4)', [id, stored, file.mimetype, n]);
+    await q('UPDATE listing SET updated_at = now() WHERE id = $1', [id]);
+    return listingView(id);
+  };
+  app.post('/api/listings/:id/photos', { preHandler: requireUser }, addPhoto);
+  app.post('/api/listings/:id/photo', { preHandler: requireUser }, addPhoto);
+
+  app.delete('/api/listings/:id/photos/:pid', { preHandler: requireUser }, async (req) => {
+    const { id, pid } = z.object({ id: z.string().uuid(), pid: z.string().uuid() }).parse(req.params);
+    await ownListing(id, req.user.id);
+    const ph = await one('DELETE FROM listing_photo WHERE id = $1 AND listing_id = $2 RETURNING path', [pid, id]);
+    if (!ph) throw notFound('Nema fotografije');
+    await unlink(ph.path).catch(() => {});
+    await q('UPDATE listing SET updated_at = now() WHERE id = $1', [id]);
     return listingView(id);
   });
 
-  /** Javno za objavljene oglase; za ostale samo vlasnik (Authorization ili ?t=token). */
-  app.get('/api/listings/:id/photo', async (req, reply) => {
-    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
-    const l = await one('SELECT owner_id, photo_path, photo_mime, EXISTS (SELECT 1 FROM live_listing ll WHERE ll.id = $1) AS live FROM listing WHERE id = $1', [id]);
-    if (!l?.photo_path) throw notFound('Nema fotografije');
-    if (!l.live) {
+  /** Javno za objavljene oglase; za ostale samo vlasnik ili admin (Authorization ili ?t=token). */
+  app.get('/api/listings/:id/photos/:pid', async (req, reply) => {
+    const { id, pid } = z.object({ id: z.string().uuid(), pid: z.string().uuid() }).parse(req.params);
+    const ph = await one(
+      `SELECT ph.path, ph.mime, l.owner_id, EXISTS (SELECT 1 FROM live_listing ll WHERE ll.id = l.id) AS live
+       FROM listing_photo ph JOIN listing l ON l.id = ph.listing_id WHERE ph.id = $1 AND l.id = $2`, [pid, id]);
+    if (!ph) throw notFound('Nema fotografije');
+    if (!ph.live) {
       const token = (req.query as any)?.t as string | undefined;
       let user: { id: string; role: string } | null = null;
       try { user = token ? (app.jwt.verify(token) as any) : ((await req.jwtVerify()) as any); } catch { user = null; }
-      if (!user || (user.id !== l.owner_id && user.role !== 'admin')) throw notFound('Nema fotografije');
+      if (!user || (user.id !== ph.owner_id && user.role !== 'admin')) throw notFound('Nema fotografije');
     }
-    reply.header('Content-Type', l.photo_mime);
-    reply.header('Cache-Control', l.live ? 'public, max-age=300' : 'private, no-store');
-    return reply.send(createReadStream(l.photo_path));
+    reply.header('Content-Type', ph.mime);
+    reply.header('Cache-Control', ph.live ? 'public, max-age=3600' : 'private, no-store');
+    return reply.send(createReadStream(ph.path));
   });
 
   /** Pokreni mjesečnu pretplatu (u MVP-u testni način bez naplate). */

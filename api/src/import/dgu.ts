@@ -18,15 +18,24 @@ export const PRESETS: Record<string, { id: number; name: string }[]> = {
   ],
 };
 
-export async function fetchFeedDates(): Promise<Map<number, string>> {
+export interface FeedEntry { id: number; name: string; updated: string }
+
+/** Sve katastarske općine iz DGU ATOM feeda (~3.500 za cijelu Hrvatsku). */
+export async function fetchFeed(): Promise<FeedEntry[]> {
   const res = await fetch(ATOM_FEED);
   if (!res.ok) throw new Error(`ATOM feed: HTTP ${res.status}`);
   const xml = await res.text();
-  const map = new Map<number, string>();
-  for (const m of xml.matchAll(/<id>[^<]*ko-(\d+)\.zip<\/id>\s*<updated>([^<]+)<\/updated>/g)) {
-    map.set(Number(m[1]), m[2]);
+  const out: FeedEntry[] = [];
+  for (const e of xml.split('<entry>').slice(1)) {
+    const id = e.match(/ko-(\d+)\.zip<\/id>/)?.[1];
+    if (!id) continue;
+    out.push({ id: Number(id), name: e.match(/<title>(?:Cadastral municipality )?([^<]*)<\/title>/)?.[1]?.trim() ?? '', updated: e.match(/<updated>([^<]+)<\/updated>/)?.[1] ?? '' });
   }
-  return map;
+  return out;
+}
+
+export async function fetchFeedDates(): Promise<Map<number, string>> {
+  return new Map((await fetchFeed()).map((e) => [e.id, e.updated]));
 }
 
 export async function downloadKo(koId: number, cacheDir: string): Promise<string> {
@@ -36,10 +45,18 @@ export async function downloadKo(koId: number, cacheDir: string): Promise<string
     const s = await stat(file);
     if (Date.now() - s.mtimeMs < 24 * 3600 * 1000) return file; // predmemorija 24 h
   } catch { /* nema u predmemoriji */ }
-  const res = await fetch(koZipUrl(koId));
-  if (!res.ok) throw new Error(`k.o. ${koId}: HTTP ${res.status}`);
-  await writeFile(file, Buffer.from(await res.arrayBuffer()));
-  return file;
+  // DGU poslužitelj povremeno vrati grešku: do 4 pokušaja s rastućom pauzom
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(koZipUrl(koId));
+      if (!res.ok) throw new Error(`k.o. ${koId}: HTTP ${res.status}`);
+      await writeFile(file, Buffer.from(await res.arrayBuffer()));
+      return file;
+    } catch (e) {
+      if (attempt >= 4) throw e;
+      await new Promise((r) => setTimeout(r, 2000 * attempt ** 2));
+    }
+  }
 }
 
 function entryText(zip: AdmZip, name: string): string {
@@ -54,7 +71,7 @@ const GEOM = (p: string) => `ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_Trans
 export interface ImportResult { koId: number; name: string; parcels: number; buildings: number; landUseParts: number; keptReferenced: number }
 
 /** Uvozi jedan ko-XXXXXX.zip u bazu. Ponovni uvoz osvježava podatke (upsert). */
-export async function importKoZip(zipPath: string, dataUpdated?: string): Promise<ImportResult> {
+export async function importKoZip(zipPath: string, dataUpdated?: string, opts: { analyze?: boolean } = {}): Promise<ImportResult> {
   const zip = new AdmZip(await readFile(zipPath));
   const ko = parseFeatures(entryText(zip, 'katastarske_opcine.gml'))[0];
   const koId = Number(ko.props.MATICNI_BROJ);
@@ -96,7 +113,8 @@ export async function importKoZip(zipPath: string, dataUpdated?: string): Promis
       [koId],
     );
     void removed;
-    await c.query('ANALYZE parcel');
+    // statistika za planer; kod uvoza cijele zemlje radi se povremeno, ne nakon svake k.o.
+    if (opts.analyze !== false) await c.query('ANALYZE parcel');
 
     // Načini uporabe zemljišta -> agregat po čestici (ORANICA 812 m², DVORIŠTE 140 m² ...)
     await c.query('CREATE TEMP TABLE tmp_use (name text, wkt text) ON COMMIT DROP');

@@ -12,7 +12,7 @@ import type { MessageKey } from '../i18n/hr';
 
 /** Postavke s poslužitelja (je li pretplata uključena). Zadano: osnovni oglas besplatan. */
 function useConfig() {
-  const [c, setC] = useState<AppConfig>({ subscriptionsEnabled: false, subscriptionPriceEur: 0 });
+  const [c, setC] = useState<AppConfig>({ subscriptionsEnabled: false, subscriptionPriceEur: 0, freePhotos: 10 });
   useEffect(() => { api<AppConfig>('/api/config').then(setC).catch(() => {}); }, []);
   return c;
 }
@@ -250,16 +250,22 @@ function StoryCard({ listing: l, onChange }: { listing: Listing; onChange: (l: L
   const [saved, setSaved] = useState(false);
   const [drawing, setDrawing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const photo = l.photo_path ? photoUrl(l.id, l.updated_at, true) : null;
+  const cfg = useConfig();
 
   const patch = async (body: object) => {
     setError(null);
     try { onChange(await api<Listing>(`/api/listings/${l.id}`, { method: 'PATCH', body })); return true; } catch (e: any) { setError(e.message); return false; }
   };
-  const upload = async (f: File) => {
-    const form = new FormData();
-    form.append('file', f);
-    try { onChange(await api<Listing>(`/api/listings/${l.id}/photo`, { form })); setError(null); } catch (e: any) { setError(e.message); }
+  const upload = async (files: FileList) => {
+    setError(null);
+    for (const f of Array.from(files)) {
+      const form = new FormData();
+      form.append('file', f);
+      try { onChange(await api<Listing>(`/api/listings/${l.id}/photos`, { form })); } catch (e: any) { setError(e.message); break; }
+    }
+  };
+  const remove = async (pid: string) => {
+    try { onChange(await api<Listing>(`/api/listings/${l.id}/photos/${pid}`, { method: 'DELETE' })); } catch (e: any) { setError(e.message); }
   };
 
   return (
@@ -275,15 +281,30 @@ function StoryCard({ listing: l, onChange }: { listing: Listing; onChange: (l: L
           </button>
         </div>
       </div>
-      <div className="photo-pick">
-        <div className="shape"><ParcelShape geometry={l.geometry} photoUrl={photo} notes={l.notes} /></div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
-          <span className="label">{t('listing.photo')}</span>
-          <span className="hint">{t('listing.photoHint')}</span>
-          <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" id="photo" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
-          <label htmlFor="photo" className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', alignSelf: 'flex-start' }}>
-            <Icon name="camera" size={18} />{photo ? t('listing.photoChange') : t('listing.photoPick')}
-          </label>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <span className="label">{t('listing.photo')}</span>
+        <span className="hint">{t('listing.photoHint', { n: cfg.freePhotos })}</span>
+        <div className="photo-grid">
+          {l.photos.map((pid, n) => (
+            <div key={pid} className="ph">
+              <img src={photoUrl(l.id, pid, true)} alt="" />
+              <button aria-label={t('listing.photoRemove')} onClick={() => remove(pid)}><Icon name="close" size={14} width={2.5} /></button>
+              {n === 0 && <span className="first">{t('listing.photoCover')}</span>}
+            </div>
+          ))}
+          {l.photos.length < cfg.freePhotos && (
+            <>
+              <input type="file" multiple accept="image/jpeg,image/png,image/webp" className="sr-only" id="photo" onChange={(e) => { if (e.target.files?.length) upload(e.target.files); e.target.value = ''; }} />
+              <label htmlFor="photo" className="add"><Icon name="camera" size={22} />{t('listing.photoPick')}</label>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="sketch">
+        <div className="shape"><ParcelShape geometry={l.geometry} notes={l.notes} /></div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+          <b style={{ fontSize: 15 }}>{t('parcel.sketch')}</b>
+          <span className="hint" style={{ color: 'var(--night)' }}>{t('listing.drawHint')}</span>
         </div>
       </div>
       <button className="btn btn-night btn-block" onClick={() => setDrawing(true)}>
@@ -291,7 +312,7 @@ function StoryCard({ listing: l, onChange }: { listing: Listing; onChange: (l: L
       </button>
       {error && <div className="error">{error}</div>}
       {drawing && (
-        <NotesEditor geometry={l.geometry} photoUrl={photo} initial={l.notes} onClose={() => setDrawing(false)}
+        <NotesEditor geometry={l.geometry} initial={l.notes} onClose={() => setDrawing(false)}
           onSave={async (notes) => { if (await patch({ notes })) setDrawing(false); }} />
       )}
     </section>

@@ -156,15 +156,22 @@ describe('tok: oglas, provjera, pretplata, upit', () => {
     const payload = Buffer.concat([
       Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="z.png"\r\nContent-Type: image/png\r\n\r\n`), png, Buffer.from(`\r\n--${boundary}--\r\n`),
     ]);
-    const up = await app.inject({ method: 'POST', url: `/api/listings/${listingId}/photo`, payload, headers: { 'content-type': `multipart/form-data; boundary=${boundary}`, authorization: `Bearer ${owner}` } });
-    expect(up.statusCode).toBe(200);
+    const upload = () => app.inject({ method: 'POST', url: `/api/listings/${listingId}/photos`, payload, headers: { 'content-type': `multipart/form-data; boundary=${boundary}`, authorization: `Bearer ${owner}` } });
+    expect((await upload()).statusCode).toBe(200);
+    const up2 = await upload();
+    expect(up2.statusCode).toBe(200);
+    expect(up2.json().photos).toHaveLength(2);
     const at = await call('GET', `/api/parcels/at?lng=${center.lng}&lat=${center.lat}`);
-    expect(at.body.listing).toMatchObject({ owner_quote: 'Tu je djed posadio prve masline.', has_photo: true });
+    expect(at.body.listing).toMatchObject({ owner_quote: 'Tu je djed posadio prve masline.' });
+    expect(at.body.listing.photos).toHaveLength(2);
     expect(at.body.listing.notes).toHaveLength(2);
     expect(JSON.stringify(at.body)).not.toContain('photo_path');
-    const img = await app.inject({ method: 'GET', url: `/api/listings/${listingId}/photo` });
+    const [p1, p2] = at.body.listing.photos;
+    const img = await app.inject({ method: 'GET', url: `/api/listings/${listingId}/photos/${p1}` });
     expect(img.statusCode).toBe(200);
     expect(img.headers['content-type']).toBe('image/png');
+    const del = await call('DELETE', `/api/listings/${listingId}/photos/${p2}`, owner);
+    expect(del.body.photos).toEqual([p1]);
   });
 
   it('vraća vektorsku pločicu sa česticama', async () => {

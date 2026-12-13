@@ -54,9 +54,16 @@ export function ParcelSheet({ parcel: p, onClose, onMeet, onSell }: { parcel: Pa
       </div>
 
       <div className="row" style={{ gap: 14, alignItems: 'center' }}>
-        <div style={{ width: 104, height: 96, flex: 'none', cursor: l ? 'pointer' : undefined }} onClick={l ? onMeet : undefined}>
-          <ParcelShape geometry={l?.geometry ?? p.geometry} photoUrl={l?.has_photo ? photoUrl(l.id, l.updated_at) : null} glow={!!l} />
-        </div>
+        {l && l.photos.length > 0 ? (
+          <button className="thumb-photo" onClick={onMeet} aria-label={t('parcel.photos', { n: l.photos.length })}>
+            <img src={photoUrl(l.id, l.photos[0])} alt="" />
+            <span className="n" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}><Icon name="camera" size={12} />{l.photos.length}</span>
+          </button>
+        ) : (
+          <div style={{ width: 104, height: 96, flex: 'none', cursor: l ? 'pointer' : undefined }} onClick={l ? onMeet : undefined}>
+            <ParcelShape geometry={l?.geometry ?? p.geometry} glow={!!l} />
+          </div>
+        )}
         <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
           {l ? (
             <p className="quote">„{l.owner_quote || l.title}”</p>

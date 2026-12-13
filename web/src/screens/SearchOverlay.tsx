@@ -7,29 +7,36 @@ interface Hit { id: number; broj: string; area_m2: number; ko_name: string }
 
 export function ParcelFinder({ kos, onPick, actionLabel }: { kos: Ko[]; onPick: (h: Hit) => void; actionLabel?: string }) {
   const t = useT();
-  const [ko, setKo] = useState<number>(kos[0]?.id ?? 0);
+  const [ko, setKo] = useState<number>(kos.length === 1 ? kos[0].id : 0);
+  const [koText, setKoText] = useState(kos.length === 1 ? kos[0].name : '');
+  // ~3.500 k.o. u cijeloj Hrvatskoj: tražimo po imenu ili matičnom broju umjesto dugog padajućeg popisa
+  const norm = (x: string) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+  const koHits = koText && !ko ? kos.filter((k) => norm(k.name).startsWith(norm(koText)) || String(k.id).startsWith(koText)).slice(0, 8) : [];
   const [broj, setBroj] = useState('');
   const [hits, setHits] = useState<Hit[] | null>(null);
   const go = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!broj.trim()) return;
-    setHits(await api<Hit[]>(`/api/parcels/search?ko=${ko || kos[0]?.id}&broj=${encodeURIComponent(broj.trim())}`).catch(() => []));
+    if (!broj.trim() || !ko) return;
+    setHits(await api<Hit[]>(`/api/parcels/search?ko=${ko}&broj=${encodeURIComponent(broj.trim())}`).catch(() => []));
   };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <form onSubmit={go} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="field">
           <label htmlFor="ko">{t('search.ko')}</label>
-          <select id="ko" value={ko} onChange={(e) => setKo(Number(e.target.value))}>
-            {kos.map((k) => <option key={k.id} value={k.id}>{k.name} ({k.id})</option>)}
-          </select>
+          <input id="ko" autoComplete="off" placeholder={t('search.koPh')} value={koText} onChange={(e) => { setKoText(e.target.value); setKo(0); setHits(null); }} />
+          {koHits.length > 0 && (
+            <div className="row wrap" style={{ gap: 6 }}>
+              {koHits.map((k) => <button type="button" key={k.id} className="quick" onClick={() => { setKo(k.id); setKoText(k.name); }}>{k.name} <span className="mono" style={{ fontSize: 11, opacity: .6 }}>{k.id}</span></button>)}
+            </div>
+          )}
         </div>
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <div className="field" style={{ flex: 1 }}>
             <label htmlFor="broj">{t('search.broj')}</label>
             <input id="broj" className="mono" inputMode="text" placeholder="npr. 769/1" value={broj} onChange={(e) => setBroj(e.target.value)} />
           </div>
-          <button className="btn btn-primary" type="submit">{t('search.go')}</button>
+          <button className="btn btn-primary" type="submit" disabled={!ko}>{t('search.go')}</button>
         </div>
       </form>
       {hits && hits.length === 0 && <span className="hint">{t('search.none')}</span>}

@@ -1,10 +1,12 @@
-# Zemljica
+# zemljica by Landkin
 
-Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš česticu, vidiš je li na prodaju i pišeš izravno provjerenom vlasniku. Bez agencija i bez provizije: vlasnik plaća mjesečnu pretplatu dok oglas traje.
+Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš česticu, vidiš je li na prodaju i pišeš izravno provjerenom vlasniku. Bez agencija i bez provizije. **Osnovni oglas je besplatan zauvijek**; dodatne mogućnosti (isticanje, više fotografija, izvještaj o čestici) bit će neobavezni plaćeni dodaci.
 
-**Pilot:** Varaždinska županija, katastarske općine Varaždin, Biškupec, Jalkovec i Varaždinske Toplice (oko 26.000 čestica).
+**Pregled na mobitelu** (bez poslužitelja, isječak stvarnog katastra Varaždina, izmišljeni primjeri oglasa): https://claude.ai/artifact/3GBs9X2ra7nUxbatT2DuEh
 
-> „Zemljica" je radni naziv. Ime, boje i fontovi su na jednom mjestu ([`web/src/brand.ts`](web/src/brand.ts) i ikone u `web/public/`), a tekstovi sučelja u [`web/src/i18n/`](web/src/i18n/) (hrvatski + engleski), pa se izgled i jezik mogu promijeniti bez diranja ostatka koda.
+**Pokrivenost:** uvoz radi za cijelu Hrvatsku (svih ~3.500 katastarskih općina iz DGU ATOM servisa). Za lokalni razvoj dovoljna su 4 k.o. oko Varaždina.
+
+> Dizajn „Zemljica · spojeno": noć + žar, rukom zaokružena čestica, vlasnikova rečenica prva, bilješke vlasnika nacrtane po čestici, galerija cijelih fotografija. Ime, boje i fontovi su na jednom mjestu ([`web/src/brand.ts`](web/src/brand.ts) i ikone u `web/public/`), a tekstovi sučelja u [`web/src/i18n/`](web/src/i18n/) (hrvatski + engleski), pa se izgled i jezik mogu promijeniti bez diranja ostatka koda.
 
 ## Što radi (MVP)
 
@@ -15,10 +17,12 @@ Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš č
 | Upit vlasniku i poruke unutar aplikacije (e-mail i telefon ostaju skriveni) | gotovo |
 | Oglas vlasnika na jednu ili više čestica | gotovo |
 | Provjera vlasništva: učitavanje osobne i ZK izvatka, ručna provjera u adminu | gotovo (ručno) |
-| Mjesečna pretplata | **testni način**, ništa se ne naplaćuje (Stripe dolazi kasnije) |
+| Vlasnikova rečenica, bilješke nacrtane prstom po obliku čestice | gotovo |
+| Galerija fotografija (do 10 u besplatnom oglasu), prikaz preko cijelog ekrana | gotovo (pohrana na disku poslužitelja) |
+| Besplatan osnovni oglas | gotovo; pretplata ostaje u kodu, uključuje se s `SUBSCRIPTIONS_ENABLED=true` |
 | Spremljene čestice, HR/EN sučelje, rad kao instalirana aplikacija (PWA) | gotovo |
 | Obavijesti e-mailom | samo zapis u log |
-| Fotografije oglasa, NIAS prijava, fiskalizacija | nije u ovoj verziji |
+| Plaćeni dodaci, NIAS prijava, fiskalizacija | nije u ovoj verziji |
 
 ## Pokretanje na svom računalu
 
@@ -44,14 +48,29 @@ Otvori **http://localhost:5173**. Na mobitelu u istoj Wi-Fi mreži otvori `http:
 - `vlasnik@zemljica.test`: ima DEMO oglase i jedan započeti razgovor
 - `admin@zemljica.test`: provjera vlasništva (Profil → Provjera vlasništva)
 
-### Dodavanje drugih katastarskih općina
+### Katastar cijele Hrvatske
 
 ```bash
-npm run import -w api -- 312169 312215     # po matičnom broju k.o. (npr. Ivanec, Lepoglava)
-npm run import -w api -- --zip ./ko-331325.zip   # iz već preuzete datoteke
+npm run import -w api -- --all                 # sve k.o. iz DGU feeda, 3 paralelno
+npm run import -w api -- --all --limit 50      # probno: prvih 50 k.o.
+npm run import -w api -- 312169 312215         # pojedine k.o. po matičnom broju (npr. Ivanec, Lepoglava)
+npm run import -w api -- --zip ./ko-331325.zip # iz već preuzete datoteke
 ```
 
-Matični brojevi su u [DGU ATOM feedu](https://oss.uredjenazemlja.hr/oss/public/atom/atom_feed.xml). Ponovni uvoz osvježava podatke; čestice koje su dio oglasa nikad se ne brišu.
+`--all` preskače k.o. koje su već ažurne, pa se prekinut uvoz samo ponovno pokrene, a tjedno osvježavanje (npr. cron u nedjelju noću) uvozi samo ono što je DGU promijenio. Neuspjele k.o. zapisuju se u `api/.cache/import-errors.json` i uvoze se pri sljedećem pokretanju. Čestice koje su dio oglasa nikad se ne brišu.
+
+Za cijelu Hrvatsku (mjereno 13. 12. 2026.): oko 1,6 GB preuzimanja (paketi se brišu nakon uvoza), oko IMPORT_PARCELS čestica, baza oko IMPORT_SIZE, uvoz oko IMPORT_TIME na običnom poslužitelju. Za produkciju je dovoljan poslužitelj s 4 GB RAM-a i 40 GB diska.
+
+**Druge zemlje** (Slovenija, BiH, Srbija) imaju svoje katastarske servise i formate. Uvoz za njih bit će zaseban modul pored `api/src/import/dgu.ts` koji puni iste tablice (`cadastral_municipality`, `parcel`, `building`), pa ostatak aplikacije ostaje isti.
+
+### Pregled bez poslužitelja (za prezentaciju)
+
+```bash
+npm run export:demo -w api   # isječak katastra iz lokalne baze u web/public/demo/
+npm run build:demo -w web    # web/dist-demo: statična aplikacija, API se oponaša u pregledniku
+```
+
+Fotografije primjera stavljaju se u `web/public/demo/foto/` (nisu u repozitoriju).
 
 ### Testovi
 
@@ -64,17 +83,19 @@ npm run typecheck
 
 ```
 api/   Node + Fastify + PostgreSQL/PostGIS
-  migrations/001_init.sql   shema (čestice, zgrade, korisnici, oglasi, pretplate, poruke)
+  migrations/               shema (čestice, zgrade, korisnici, oglasi, fotografije, pretplate, poruke)
   src/import/               uvoz DGU ATOM paketa (GML) bez GDAL-a
   src/routes/               REST API + vektorske pločice /tiles/{z}/{x}/{y}.pbf iz PostGIS-a
-  src/lib/billing.ts        pretplata: "stub" sada, mjesto za Stripe
+  src/lib/billing.ts        plaćanje: "stub" sada, mjesto za Stripe
+  src/tools/export-demo.ts  izvoz isječka za pregled bez poslužitelja
 web/   React + MapLibre GL + Vite PWA
   src/brand.ts              ime, boje, fontovi, početni prikaz karte, podloga
   src/i18n/                 tekstovi (hr, en)
-  src/screens/              Karta, Spremljeno, Prodajem, Poruke, Profil, Admin
+  src/screens/              Karta, Upoznaj zemljicu, Spremljeno, Prodajem, Poruke, Profil, Admin
+  src/lib/demo.ts           oponašanje API-ja za pregled (VITE_DEMO=1)
 ```
 
-Oglas je javno vidljiv samo kad ga je administrator odobrio **i** ima aktivnu pretplatu (pogled `live_listing` u bazi).
+Oglas je javno vidljiv čim administrator potvrdi vlasništvo (pogled `live_listing` u bazi). Ako se uključi `SUBSCRIPTIONS_ENABLED=true`, uz to treba i aktivna pretplata.
 
 ## Podaci i pravila
 
@@ -85,8 +106,8 @@ Oglas je javno vidljiv samo kad ga je administrator odobrio **i** ima aktivnu pr
 ## Prije pilota
 
 - [ ] Pisano potvrditi s DGU-om uvjete javnog prikaza katastarskog sloja i učestalost osvježavanja
-- [ ] Stripe Billing + fiskalizacija računa (`api/src/lib/billing.ts`)
+- [ ] Plaćeni dodaci: Stripe + fiskalizacija računa (`api/src/lib/billing.ts`)
 - [ ] Slanje e-mail obavijesti (`api/src/lib/notify.ts`)
-- [ ] Fotografije u oglasu (S3-kompatibilna pohrana u EU)
+- [ ] Fotografije u S3-kompatibilnoj pohrani u EU (sada disk poslužitelja), smanjivanje i uklanjanje EXIF lokacije
 - [ ] Uvjeti korištenja, politika privatnosti, pravna provjera
 - [ ] Objava na poslužitelju u EU (Hetzner/DigitalOcean) s HTTPS-om

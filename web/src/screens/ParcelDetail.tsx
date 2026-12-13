@@ -5,6 +5,7 @@ import { api, photoUrl, type Parcel } from '../lib/api';
 import { useSession } from '../lib/session';
 import { Icon } from '../components/Icon';
 import { ParcelShape } from '../components/ParcelShape';
+import { Gallery } from '../components/Gallery';
 import { titleCase, useFavorite } from './ParcelSheet';
 import { brand } from '../brand';
 
@@ -23,7 +24,7 @@ export function ParcelDetail({ parcel: p, onClose }: { parcel: Parcel; onClose: 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const first = l.owner_name.split(' ')[0];
-  const photo = l.has_photo ? photoUrl(l.id, l.updated_at) : null;
+  const photos = l.photos.map((id) => photoUrl(l.id, id));
   const area = l.parcels.reduce((s, x) => s + x.area_m2, 0);
   const quick = ['inquiry.q1', 'inquiry.q2', 'inquiry.q3', 'inquiry.q4'] as const;
 
@@ -43,9 +44,18 @@ export function ParcelDetail({ parcel: p, onClose }: { parcel: Parcel; onClose: 
     return (
       <section className="overlay night" role="dialog" aria-modal="true" aria-label={t('inquiry.sentTitle')}>
         <div className="overlay-body" style={{ justifyContent: 'center', gap: 18 }}>
-          <div style={{ width: '78%', maxWidth: 320, aspectRatio: '1', alignSelf: 'center' }}>
-            <ParcelShape geometry={l.geometry} photoUrl={photo} ring outline={false} />
-          </div>
+          {photos.length ? (
+            <div style={{ position: 'relative', width: '78%', maxWidth: 320, aspectRatio: '4 / 3', alignSelf: 'center' }}>
+              <img src={photos[0]} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 26, display: 'block' }} />
+              <svg viewBox="0 0 1000 750" preserveAspectRatio="none" style={{ position: 'absolute', inset: '-9%', width: '118%', height: '118%', overflow: 'visible' }} aria-hidden="true">
+                <path d="M60,350 C70,60 880,10 960,220 C1040,440 800,720 470,720 C140,720 10,570 60,390 C90,290 200,200 330,165" fill="none" stroke={brand.colors.ember} strokeWidth={14} strokeLinecap="round" />
+              </svg>
+            </div>
+          ) : (
+            <div style={{ width: '78%', maxWidth: 320, aspectRatio: '1', alignSelf: 'center' }}>
+              <ParcelShape geometry={l.geometry} ring outline={false} />
+            </div>
+          )}
           <h2 className="big-title">{t('inquiry.sentTitle')}<br /><span>{t('inquiry.sentTitle2')}</span></h2>
           <p style={{ margin: 0, fontSize: 16, lineHeight: 1.45, color: brand.colors.mutedLight }}>
             {t('inquiry.sentText', { name: first })} {t('inquiry.saved')}
@@ -60,12 +70,18 @@ export function ParcelDetail({ parcel: p, onClose }: { parcel: Parcel; onClose: 
 
   return (
     <section className="overlay" role="dialog" aria-modal="true" aria-label={l.title}>
-      <div className="hero-shape" style={{ background: brand.colors.olive, padding: '62px 14px 18px', borderRadius: '0 0 32px 32px' }}>
+      <div className="hero-shape">
         <button className="round-btn" aria-label={t('common.back')} onClick={step === 'write' ? () => setStep('view') : onClose}><Icon name="back" width={2.5} /></button>
-        <span className="pill night mono" style={{ position: 'absolute', top: 'calc(24px + env(safe-area-inset-top))', right: 16 }}>{t('parcel.kc')} {l.parcels.map((x) => x.broj).join(', ')}</span>
-        <div style={{ width: '100%', aspectRatio: step === 'write' ? '2.2' : '1', maxHeight: step === 'write' ? 170 : 420, margin: '0 auto' }}>
-          <ParcelShape geometry={l.geometry} photoUrl={photo} notes={step === 'write' ? [] : l.notes} glow alt={`${l.title}, ${t('parcel.kc')} ${p.broj}`} />
-        </div>
+        {photos.length && step === 'view' ? (
+          <Gallery urls={photos} alt={l.title} height={340} />
+        ) : (
+          <div style={{ background: brand.colors.olive, padding: '62px 14px 18px', borderRadius: '0 0 32px 32px' }}>
+            <span className="pill night mono" style={{ position: 'absolute', top: 'calc(24px + env(safe-area-inset-top))', right: 16 }}>{t('parcel.kc')} {l.parcels.map((x) => x.broj).join(', ')}</span>
+            <div style={{ width: '100%', aspectRatio: step === 'write' ? '2.2' : '1', maxHeight: step === 'write' ? 170 : 420, margin: '0 auto' }}>
+              <ParcelShape geometry={l.geometry} notes={step === 'write' ? [] : l.notes} glow alt={`${l.title}, ${t('parcel.kc')} ${p.broj}`} />
+            </div>
+          </div>
+        )}
       </div>
 
       {step === 'view' ? (
@@ -80,6 +96,16 @@ export function ParcelDetail({ parcel: p, onClose }: { parcel: Parcel; onClose: 
               </div>
             </div>
             <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>{l.title}</h2>
+            {photos.length > 0 && (
+              <div className="sketch">
+                <div className="shape"><ParcelShape geometry={l.geometry} notes={l.notes} glow /></div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+                  <b style={{ fontSize: 15 }}>{t('parcel.sketch')}</b>
+                  <span className="mono" style={{ fontSize: 12 }}>{t('parcel.kc')} {l.parcels.map((x) => x.broj).join(', ')} · {fmtArea(area)}</span>
+                  {l.notes.length > 0 && <span className="hand" style={{ fontSize: 20, color: brand.colors.emberDeep }}>{t('parcel.notes', { n: l.notes.length })}</span>}
+                </div>
+              </div>
+            )}
             <div className="facts">
               <div><div className="k">{t('parcel.area')}</div><div className="v mono">{fmtArea(area)}</div></div>
               <div><div className="k">{t('parcel.use')}</div><div className="v">{p.land_use.length ? p.land_use.map((u) => titleCase(u.name)).join(', ') : '—'}</div></div>

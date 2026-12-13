@@ -11,4 +11,6 @@ export const config = {
   subscriptionsEnabled: (process.env.SUBSCRIPTIONS_ENABLED ?? 'false') === 'true',
   /** Minimalni zoom na kojem se iscrtavaju čestice (vektorske pločice). */
   parcelMinZoom: 14,
+  /** Fotografija u besplatnom osnovnom oglasu (više njih može biti plaćeni dodatak). */
+  freePhotos: Number(process.env.FREE_PHOTOS ?? 10),
 };

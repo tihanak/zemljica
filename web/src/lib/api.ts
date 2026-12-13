@@ -43,27 +43,24 @@ export async function openProtected(path: string) {
   window.open(url, '_blank', 'noopener');
 }
 
-/** URL fotografije oglasa (za neobjavljene oglase vlasnik šalje token). */
-/** Fotografije u pregledu (data URL), i kad localStorage nije dostupan. */
+/** Fotografije u pregledu (blob:/data: URL po ID-u fotografije). */
 export const demoPhotos = new Map<string, string>();
 
-export function photoUrl(listingId: string, version?: string, own = false): string {
-  if (DEMO && demoPhotos.has(listingId)) return demoPhotos.get(listingId)!;
-  if (DEMO) { try { return localStorage.getItem(`zemljica.demo.photo.${listingId}`) ?? ''; } catch { return ''; } }
-  const q = new URLSearchParams();
-  if (version) q.set('v', version);
-  if (own && getToken()) q.set('t', getToken()!);
-  return `/api/listings/${listingId}/photo?${q}`;
+/** URL fotografije iz galerije oglasa (za neobjavljene oglase vlasnik šalje token). */
+export function photoUrl(listingId: string, photoId: string, own = false): string {
+  if (DEMO) return demoPhotos.get(photoId) ?? '';
+  const q = own && getToken() ? `?t=${getToken()}` : '';
+  return `/api/listings/${listingId}/photos/${photoId}${q}`;
 }
 
 // ---- tipovi ----
 export type Note = { t: 'line'; pts: [number, number][] } | { t: 'text'; x: number; y: number; s: string };
-export interface AppConfig { subscriptionsEnabled: boolean; subscriptionPriceEur: number }
+export interface AppConfig { subscriptionsEnabled: boolean; subscriptionPriceEur: number; freePhotos: number }
 export interface LandUse { name: string; area_m2: number }
 export interface ParcelListing {
   id: string; kind: 'zemljiste' | 'kuca'; title: string; description: string; price_eur: number;
   verified_at: string; owner_name: string; parcels: { id: number; broj: string; area_m2: number }[];
-  owner_quote: string | null; notes: Note[]; has_photo: boolean; updated_at: string; geometry: GeoJSON.Geometry;
+  owner_quote: string | null; notes: Note[]; photos: string[]; updated_at: string; geometry: GeoJSON.Geometry;
 }
 export interface Parcel {
   id: number; broj: string; area_m2: number; land_use: LandUse[]; ko_id: number; ko_name: string; data_updated: string | null;
@@ -76,7 +73,7 @@ export interface Listing {
   id: string; owner_id: string; kind: 'zemljiste' | 'kuca'; title: string; description: string; price_eur: number;
   status: 'draft' | 'pending_review' | 'approved' | 'rejected' | 'paused' | 'sold'; review_note: string | null;
   verified_at: string | null; paid_until: string | null; is_live: boolean;
-  owner_quote: string | null; notes: Note[]; photo_path: string | null; updated_at: string; geometry: GeoJSON.Geometry;
+  owner_quote: string | null; notes: Note[]; photos: string[]; updated_at: string; geometry: GeoJSON.Geometry;
   parcels: { id: number; broj: string; area_m2: number; ko_name: string }[];
   documents: { id: string; doc_type: 'osobna' | 'zk_izvadak' | 'punomoc'; file_name: string; uploaded_at: string }[];
 }
