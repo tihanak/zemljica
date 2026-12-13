@@ -23,6 +23,10 @@ const ListingInput = z.object({
 
 /** Bilješke rukom, u koordinatama 0..1000 okvira oblika čestice. */
 const Point = z.tuple([z.number().min(-50).max(1050), z.number().min(-50).max(1050)]);
+/** Priča zemljice: do 6 godina s jednom rečenicom. */
+const Story = z.array(z.object({ year: z.string().trim().min(1).max(12), text: z.string().trim().min(1).max(140) })).max(6);
+/** Dan na zemljici: što vlasnik zna o suncu i hladu (jutro, podne, večer). */
+const Day = z.object({ morning: z.string().trim().max(60), noon: z.string().trim().max(60), evening: z.string().trim().max(60) }).nullable();
 const Notes = z.array(z.union([
   z.object({ t: z.literal('line'), pts: z.array(Point).min(2).max(400) }),
   z.object({ t: z.literal('text'), x: z.number().min(0).max(1000), y: z.number().min(0).max(1000), s: z.string().trim().min(1).max(60) }),
@@ -36,7 +40,7 @@ const ALLOWED_MIME = new Set(['application/pdf', 'image/jpeg', 'image/png', 'ima
 export async function listingView(id: string) {
   return one(
     `SELECT l.id, l.owner_id, l.kind, l.title, l.description, l.price_eur, l.status, l.review_note, l.verified_at,
-            l.owner_quote, l.notes, l.created_at, l.updated_at, l.confirmed_at,
+            l.owner_quote, l.notes, l.story, l.day, l.created_at, l.updated_at, l.confirmed_at,
             (SELECT value::int FROM app_setting WHERE key = 'confirm_days') AS confirm_days,
             (SELECT json_agg(json_build_object('price_eur', h.price_eur, 'changed_at', h.changed_at) ORDER BY h.changed_at) FROM listing_price h WHERE h.listing_id = l.id) AS price_history,
             (SELECT count(DISTINCT w.user_id)::int FROM (
@@ -106,6 +110,8 @@ export async function listingRoutes(app: FastifyInstance) {
       status: z.enum(['paused', 'sold', 'approved']).optional(),
       ownerQuote: z.string().trim().max(200).optional(),
       notes: Notes.optional(),
+      story: Story.optional(),
+      day: Day.optional(),
     }).parse(req.body);
     if (body.status) {
       const allowed: Record<string, string[]> = { approved: ['paused', 'sold'], paused: ['approved', 'sold'] };
@@ -115,11 +121,13 @@ export async function listingRoutes(app: FastifyInstance) {
       `UPDATE listing SET title = coalesce($2, title), description = coalesce($3, description),
               price_eur = coalesce($4, price_eur), status = coalesce($5, status),
               owner_quote = CASE WHEN $6::text IS NULL THEN owner_quote ELSE nullif($6, '') END,
-              notes = coalesce($7::jsonb, notes), updated_at = now(),
+              notes = coalesce($7::jsonb, notes), story = coalesce($8::jsonb, story),
+              day = CASE WHEN $9::text IS NULL THEN day ELSE nullif($9::jsonb, 'null'::jsonb) END, updated_at = now(),
               confirmed_at = CASE WHEN $5 = 'approved' THEN now() ELSE confirmed_at END
        WHERE id = $1`,
       [id, body.title ?? null, body.description ?? null, body.priceEur ?? null, body.status ?? null,
-       body.ownerQuote ?? null, body.notes ? JSON.stringify(body.notes) : null],
+       body.ownerQuote ?? null, body.notes ? JSON.stringify(body.notes) : null,
+       body.story ? JSON.stringify(body.story) : null, body.day !== undefined ? JSON.stringify(body.day) : null],
     );
     if (body.priceEur && body.priceEur !== l.price_eur) {
       await q('INSERT INTO listing_price (listing_id, price_eur) VALUES ($1, $2)', [id, body.priceEur]);

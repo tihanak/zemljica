@@ -28,7 +28,7 @@ export const brand = {
   fonts: {
     sans: "'Bricolage Grotesque', system-ui, sans-serif",
     hand: "Caveat, 'Comic Sans MS', cursive",
-    mono: "'IBM Plex Mono', ui-monospace, monospace",
+    mono: "'Bricolage Grotesque', system-ui, sans-serif", // Zemljica 2: bez mono pisma, brojke poravnate (tabular-nums)
   },
   /** Početni prikaz karte (pilot: Varaždin) */
   defaultView: { lng: 16.3366, lat: 46.3057, zoom: 15.5 },

@@ -3,9 +3,11 @@ import { Link, useNavigate } from 'react-router-dom';
 import { dative, fmtArea, fmtDate, fmtEur, useT } from '../i18n';
 import { api, photoUrl, type Parcel } from '../lib/api';
 import { useSession } from '../lib/session';
+import { ago, shareListing } from '../lib/share';
 import { Icon } from '../components/Icon';
 import { ParcelShape } from '../components/ParcelShape';
 import { Gallery } from '../components/Gallery';
+import { DayArc, StoryTimeline } from '../components/Story';
 import { titleCase, useFavorite } from './ParcelSheet';
 import { brand } from '../brand';
 
@@ -73,7 +75,7 @@ export function ParcelDetail({ parcel: p, onClose }: { parcel: Parcel; onClose: 
       <div className="hero-shape">
         <button className="round-btn" aria-label={t('common.back')} onClick={step === 'write' ? () => setStep('view') : onClose}><Icon name="back" width={2.5} /></button>
         {photos.length && step === 'view' ? (
-          <Gallery urls={photos} alt={l.title} height={340} />
+          <Gallery urls={photos} alt={l.title} height={320} />
         ) : (
           <div style={{ background: brand.colors.olive, padding: '62px 14px 18px', borderRadius: '0 0 32px 32px' }}>
             <span className="pill night mono" style={{ position: 'absolute', top: 'calc(24px + env(safe-area-inset-top))', right: 16 }}>{t('parcel.kc')} {l.parcels.map((x) => x.broj).join(', ')}</span>
@@ -95,7 +97,18 @@ export function ParcelDetail({ parcel: p, onClose }: { parcel: Parcel; onClose: 
                 <span className="hint">{t('parcel.verifiedHow', { date: fmtDate(l.verified_at) })}</span>
               </div>
             </div>
-            <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>{l.title}</h2>
+            <div className="trust">
+              <span><Icon name="clock" size={16} />{l.reply_hours == null ? t('parcel.replyNew') : l.reply_hours <= 24 ? t('parcel.replyHours', { n: l.reply_hours }) : t('parcel.replyDay')}</span>
+              {l.confirmed_at && <span><Icon name="check" size={16} />{t('parcel.confirmedAgo', { when: ago(l.confirmed_at, t) })}</span>}
+            </div>
+            <div className="row between" style={{ gap: 10, alignItems: 'flex-start' }}>
+              <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>{l.title}</h2>
+              <button className="round-btn white" style={{ width: 40, height: 40, flex: 'none', boxShadow: 'none', background: brand.colors.paper }} aria-label={t('parcel.share')}
+                onClick={() => shareListing(l, l.parcels.map((x) => x.broj).join(', '), titleCase(p.ko_name), t)}><Icon name="share" size={18} /></button>
+            </div>
+            {l.description && <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, whiteSpace: 'pre-line', color: '#2B3550' }}>{l.description}</p>}
+            <StoryTimeline story={l.story} ownerFirst={first} />
+            <DayArc day={l.day} ownerFirst={first} />
             {photos.length > 0 && (
               <div className="sketch">
                 <div className="shape"><ParcelShape geometry={l.geometry} notes={l.notes} glow /></div>
@@ -112,11 +125,22 @@ export function ParcelDetail({ parcel: p, onClose }: { parcel: Parcel; onClose: 
               <div><div className="k">{t('parcel.buildings')}</div><div className="v">{p.buildings.length ? p.buildings.map(titleCase).join(', ') : t('parcel.none')}</div></div>
               <div><div className="k">K.O.</div><div className="v">{titleCase(p.ko_name)}</div></div>
             </div>
-            {l.description && <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, whiteSpace: 'pre-line' }}>{l.description}</p>}
+            {l.price_history.length > 1 && (
+              <div className="price-hist">
+                <span className="label">{t('parcel.priceHistory')}</span>
+                {l.price_history.map((h, i) => (
+                  <div key={i} className="row between"><span className="hint">{fmtDate(h.changed_at)}</span><span className={'mono' + (i === l.price_history.length - 1 ? '' : ' strike')}>{fmtEur(h.price_eur)}</span></div>
+                ))}
+              </div>
+            )}
+
             <span className="hint">{t('parcel.noAgency')} {t('map.attribution')}.</span>
           </div>
           <div className="cta-bar" style={{ position: 'sticky', bottom: 0, background: brand.colors.white, borderTop: `1px solid ${brand.colors.line}` }}>
-            <span className="price" style={{ fontSize: 20 }}>{fmtEur(l.price_eur)}</span>
+            <span style={{ display: 'flex', flexDirection: 'column' }}>
+              <span className="price" style={{ fontSize: 20 }}>{fmtEur(l.price_eur)}</span>
+              {l.price_history.length > 1 && l.price_history[0].price_eur > l.price_eur && <span className="was">↓ {t('parcel.priceWas', { price: fmtEur(l.price_history[0].price_eur) })}</span>}
+            </span>
             <button className="btn btn-ember btn-tall" style={{ flex: 1 }} onClick={() => setStep('write')}>{t('parcel.contact', { name: dative(first) })}</button>
           </div>
         </>

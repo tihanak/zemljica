@@ -26,6 +26,11 @@ function List() {
             </div>
             <span className="mono" style={{ fontSize: 12 }}>k.č. {c.parcel_broj} · {c.listing_title} · {fmtEur(c.price_eur)}</span>
             <span className="ellipsis" style={{ fontSize: 14, fontWeight: c.unread ? 700 : 400 }}>{c.last_body}</span>
+            {c.reply_due && (
+              <span className="due" style={{ alignSelf: 'flex-start' }}>
+                <Icon name="clock" size={13} />{Date.parse(c.reply_due) < Date.now() ? t('messages.replyLate') : t('messages.replyDue', { time: when(c.reply_due) })}
+              </span>
+            )}
           </Link>
         ))}
       </div>

@@ -1,21 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { fmtArea, fmtDate, fmtEur, useT } from '../i18n';
-import { api, photoUrl, type AppConfig, type Ko, type Listing, type Parcel } from '../lib/api';
+import { useConfig } from '../lib/config';
+import { api, photoUrl, type Ko, type Listing, type Parcel } from '../lib/api';
 import { RequireLogin } from '../components/RequireLogin';
 import { TopBar } from '../components/TopBar';
 import { ParcelFinder } from './SearchOverlay';
 import { ParcelShape } from '../components/ParcelShape';
 import { NotesEditor } from '../components/NotesEditor';
+import type { DayNotes, StoryItem } from '../lib/api';
 import { Icon } from '../components/Icon';
 import type { MessageKey } from '../i18n/hr';
 
-/** Postavke s poslužitelja (je li pretplata uključena). Zadano: osnovni oglas besplatan. */
-function useConfig() {
-  const [c, setC] = useState<AppConfig>({ subscriptionsEnabled: false, subscriptionPriceEur: 0, freePhotos: 10 });
-  useEffect(() => { api<AppConfig>('/api/config').then(setC).catch(() => {}); }, []);
-  return c;
-}
 
 function StatusTag({ l }: { l: Listing }) {
   const t = useT();
@@ -173,9 +169,12 @@ export function ListingScreen() {
         <StatusTag l={l} />
       </div>
       <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-        <span className="mono" style={{ fontSize: 22, fontWeight: 600 }}>{fmtEur(l.price_eur)}</span>
+        <span className="price">{fmtEur(l.price_eur)}</span>
         <span className={'tag ' + (l.is_live ? 'lime' : '')}>{l.is_live ? t('listing.live') : t('listing.notLive')}</span>
       </div>
+      {l.interest_count > 0 && <span className="hint"><Icon name="hand" size={15} /> {t('listing.interest', { n: l.interest_count })}</span>}
+      {l.status === 'approved' && <ActiveCard l={l} onConfirm={() => act('/confirm')} />}
+      {['draft', 'rejected', 'approved', 'paused'].includes(l.status) && <PriceCard l={l} onSave={(p) => act('', { priceEur: p }, 'PATCH')} />}
       <div className="list">
         {l.parcels.map((p) => (
           <Link key={p.id} to={`/?cestica=${p.id}`} className="conv-item" style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -206,6 +205,7 @@ export function ListingScreen() {
       </section>
 
       <StoryCard listing={l} onChange={setL} />
+      <TimelineCard listing={l} onChange={setL} />
 
       {cfg.subscriptionsEnabled ? (
         <section className="card">
@@ -315,6 +315,98 @@ function StoryCard({ listing: l, onChange }: { listing: Listing; onChange: (l: L
         <NotesEditor geometry={l.geometry} initial={l.notes} onClose={() => setDrawing(false)}
           onSave={async (notes) => { if (await patch({ notes })) setDrawing(false); }} />
       )}
+    </section>
+  );
+}
+
+/** 2. Potvrda aktivnosti: oglas koji vlasnik ne potvrdi 30 dana skriva se s karte. */
+function ActiveCard({ l, onConfirm }: { l: Listing; onConfirm: () => void }) {
+  const t = useT();
+  const [done, setDone] = useState(false);
+  const days = l.confirm_days || 30;
+  const left = l.confirmed_at ? Math.max(0, days - Math.floor((Date.now() - Date.parse(l.confirmed_at)) / 86400000)) : 0;
+  return (
+    <section className={'card active-card' + (left <= 7 ? ' warn' : '')}>
+      <h3>{t('listing.activeTitle')}</h3>
+      <span style={{ fontSize: 14, lineHeight: 1.45 }}>{left === 0 ? t('listing.activeExpired', { n: days }) : t('listing.activeText', { n: days })}</span>
+      {done ? <b>{t('listing.activeDone', { n: days })}</b> : (
+        <>
+          {left > 0 && <b>{t('listing.activeLeft', { n: left })}</b>}
+          <button className="btn btn-night btn-block press" onClick={() => { onConfirm(); setDone(true); }}><Icon name="check" size={18} /> {t('listing.activeConfirm')}</button>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** 1. i 2. Cijena je obavezna; promjena ulazi u javnu povijest cijene, sniženje javlja pratiteljima. */
+function PriceCard({ l, onSave }: { l: Listing; onSave: (p: number) => void }) {
+  const t = useT();
+  const [v, setV] = useState(String(l.price_eur));
+  const n = Number(v);
+  return (
+    <section className="card">
+      <h3>{t('listing.priceEdit')}</h3>
+      <div className="row">
+        <div className="field" style={{ flex: 1 }}>
+          <label htmlFor="price" className="sr-only">{t('sell.price')}</label>
+          <input id="price" inputMode="numeric" value={v} onChange={(e) => setV(e.target.value.replace(/\D/g, ''))} />
+        </div>
+        <button className="btn btn-night" disabled={!(n >= 100) || n === l.price_eur} onClick={() => onSave(n)}>{t('listing.save')}</button>
+      </div>
+      <span className="hint">{n < 100 ? t('listing.priceMin') : t('listing.priceHint')}</span>
+      {l.price_history.length > 1 && (
+        <div className="price-hist">
+          {l.price_history.map((h, i) => (
+            <div key={i} className="row between"><span className="hint">{fmtDate(h.changed_at)}</span><span className={i === l.price_history.length - 1 ? '' : 'strike'}>{fmtEur(h.price_eur)}</span></div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Zemljica 2: priča zemljice (godine) i dan na zemljici. */
+function TimelineCard({ listing: l, onChange }: { listing: Listing; onChange: (l: Listing) => void }) {
+  const t = useT();
+  const [story, setStory] = useState<StoryItem[]>(l.story.length ? l.story : [{ year: '', text: '' }]);
+  const [day, setDay] = useState<DayNotes>(l.day ?? { morning: '', noon: '', evening: '' });
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (i: number, k: keyof StoryItem, val: string) => { setSaved(false); setStory((s) => s.map((x, j) => (j === i ? { ...x, [k]: val } : x))); };
+  const save = async () => {
+    setError(null);
+    const clean = story.filter((x) => x.year.trim() && x.text.trim());
+    const d = day.morning || day.noon || day.evening ? day : null;
+    try { onChange(await api<Listing>(`/api/listings/${l.id}`, { method: 'PATCH', body: { story: clean, day: d } })); setSaved(true); } catch (e: any) { setError(e.message); }
+  };
+  return (
+    <section className="card">
+      <h3>{t('sell.storyTitle')}</h3>
+      <span className="hint">{t('sell.storyHint')}</span>
+      {story.map((x, i) => (
+        <div key={i} className="row" style={{ alignItems: 'stretch' }}>
+          <div className="field" style={{ width: 96, flex: 'none' }}>
+            <label htmlFor={`sy${i}`} className="sr-only">{t('sell.storyYear')}</label>
+            <input id={`sy${i}`} placeholder="1978." maxLength={12} value={x.year} onChange={(e) => set(i, 'year', e.target.value)} />
+          </div>
+          <div className="field" style={{ flex: 1 }}>
+            <label htmlFor={`st${i}`} className="sr-only">{t('sell.storyText')}</label>
+            <input id={`st${i}`} placeholder={t('sell.storyTextPh')} maxLength={140} value={x.text} onChange={(e) => set(i, 'text', e.target.value)} />
+          </div>
+        </div>
+      ))}
+      {story.length < 6 && <button className="btn" onClick={() => setStory((s) => [...s, { year: '', text: '' }])}><Icon name="plus" size={18} /> {t('sell.storyAdd')}</button>}
+      <span className="label" style={{ marginTop: 6 }}>{t('sell.dayTitle')}</span>
+      <span className="hint">{t('sell.dayHint')}</span>
+      {(['morning', 'noon', 'evening'] as const).map((k) => (
+        <div key={k} className="field">
+          <label htmlFor={`d-${k}`}>{t(`map.${k}` as MessageKey)}</label>
+          <input id={`d-${k}`} maxLength={60} placeholder={t(`sell.dayPh.${k}` as MessageKey)} value={day[k]} onChange={(e) => { setSaved(false); setDay({ ...day, [k]: e.target.value }); }} />
+        </div>
+      ))}
+      {error && <div className="error">{error}</div>}
+      <button className="btn btn-night btn-block" onClick={save}>{saved ? t('listing.saved') : t('listing.save')}</button>
     </section>
   );
 }

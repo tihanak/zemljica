@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fmtArea, fmtEur, useT } from '../i18n';
 import { api, photoUrl, type Parcel } from '../lib/api';
+import { ago, shareListing } from '../lib/share';
 import { useSession } from '../lib/session';
 import { Icon } from '../components/Icon';
 import { Rich } from '../components/Rich';
 import { ParcelShape } from '../components/ParcelShape';
+import { StoryLine } from '../components/Story';
 import { brand } from '../brand';
 
 export const titleCase = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
@@ -27,9 +29,19 @@ export function useFavorite(parcelId: number) {
 }
 
 /** Donja kartica (Z-Karta): rečenica vlasnika prva, oblik čestice, cijena i "Upoznaj zemljicu". */
-export function ParcelSheet({ parcel: p, onClose, onMeet, onSell }: { parcel: Parcel; onClose: () => void; onMeet: () => void; onSell: () => void }) {
+export function ParcelSheet({ parcel: p, onClose, onMeet, onSell, onChange }: { parcel: Parcel; onClose: () => void; onMeet: () => void; onSell: () => void; onChange: (p: Parcel) => void }) {
   const t = useT();
+  const nav = useNavigate();
+  const { me } = useSession();
   const l = p.listing;
+  const [busy, setBusy] = useState(false);
+  const interest = async () => {
+    if (!me) { nav('/profil?next=/'); return; }
+    setBusy(true);
+    try { onChange(await api<Parcel>(`/api/parcels/${p.id}/interest`, { method: p.i_am_interested ? 'DELETE' : 'PUT' })); } finally { setBusy(false); }
+  };
+  const hist = l?.price_history ?? [];
+  const was = hist.length > 1 && hist[0].price_eur > (l?.price_eur ?? 0) ? hist[0].price_eur : null;
   const { saved, toggle } = useFavorite(p.id);
   const use = p.land_use.length ? titleCase(p.land_use[0].name) : null;
   const area = l ? l.parcels.reduce((s, x) => s + x.area_m2, 0) : p.area_m2;
@@ -43,8 +55,14 @@ export function ParcelSheet({ parcel: p, onClose, onMeet, onSell }: { parcel: Pa
           {l ? <Rich text={t('parcel.sells', { name: first })} /> : <>{t('parcel.notForSale')} · K.O. {titleCase(p.ko_name)}</>}
         </span>
         <div className="row" style={{ gap: 6 }}>
+          {l && (
+            <button className="round-btn white" style={{ width: 38, height: 38, boxShadow: 'none', background: brand.colors.paper }} aria-label={t('parcel.share')}
+              onClick={() => shareListing(l, l.parcels.map((x) => x.broj).join(', '), titleCase(p.ko_name), t)}>
+              <Icon name="share" size={18} />
+            </button>
+          )}
           <button className="round-btn white" style={{ width: 38, height: 38, boxShadow: 'none', background: saved ? brand.colors.ember : brand.colors.paper }}
-            aria-label={saved ? t('parcel.unsave') : t('parcel.save')} aria-pressed={saved} onClick={toggle}>
+            aria-label={saved ? t('parcel.following') : t('parcel.follow')} title={saved ? t('parcel.following') : t('parcel.follow')} aria-pressed={saved} onClick={toggle}>
             <Icon name="bookmark" size={18} />
           </button>
           <button className="round-btn white" style={{ width: 38, height: 38, boxShadow: 'none', background: brand.colors.paper }} aria-label={t('parcel.close')} onClick={onClose}>
@@ -73,10 +91,14 @@ export function ParcelSheet({ parcel: p, onClose, onMeet, onSell }: { parcel: Pa
         </div>
       </div>
 
+      {l && <StoryLine story={l.story} />}
+
       <div className="row wrap" style={{ gap: 6 }}>
         <span className="pill night mono">{t('parcel.kc')} {p.broj}{l && l.parcels.length > 1 ? ` +${l.parcels.length - 1}` : ''}</span>
         <span className="pill mono">{fmtArea(area)}</span>
         {use && <span className="pill sea">{use}</span>}
+        {!l && p.buildings.length > 0 && <span className="pill">{titleCase(p.buildings[0])}</span>}
+        {p.offline && <span className="pill night">{t('parcel.offline')}</span>}
         {l && <span className="pill peach">{l.kind === 'kuca' ? t('sell.kind.kuca') : t('sell.kind.zemljiste')}</span>}
       </div>
 
@@ -88,11 +110,24 @@ export function ParcelSheet({ parcel: p, onClose, onMeet, onSell }: { parcel: Pa
 
       {l ? (
         <div className="row between" style={{ gap: 10 }}>
-          <span className="price">{fmtEur(l.price_eur)}</span>
-          <button className="btn btn-ember" style={{ minHeight: 50 }} onClick={onMeet}>{t('parcel.meet')} →</button>
+          <span style={{ display: 'flex', flexDirection: 'column' }}>
+            <span className="price">{fmtEur(l.price_eur)}</span>
+            {was && <span className="was" title={t('parcel.priceDropped', { when: ago(hist[hist.length - 1].changed_at, t) })}>↓ {t('parcel.priceWas', { price: fmtEur(was) })}</span>}
+          </span>
+          <button className="btn btn-ember press" style={{ minHeight: 54, flex: 1, maxWidth: 240 }} onClick={onMeet}>{t('parcel.meet')} →</button>
         </div>
       ) : (
-        <button className="btn btn-night btn-block" onClick={onSell}>{t('parcel.ownerCta')}</button>
+        <>
+          {!p.offline && (
+            <div className="interest">
+              <button className={'btn btn-block ' + (p.i_am_interested ? 'btn-light on' : 'btn-ember')} onClick={interest} disabled={busy} aria-pressed={p.i_am_interested}>
+                <Icon name="hand" size={20} /> {p.i_am_interested ? t('parcel.interested') : t('parcel.interest')}
+              </button>
+              <span className="hint">{p.interest_count > 0 && <b>{t('parcel.interestCount', { n: p.interest_count })}. </b>}{t('parcel.interestHint')}</span>
+            </div>
+          )}
+          <button className="btn btn-night btn-block" onClick={onSell}>{t('parcel.ownerCta')}</button>
+        </>
       )}
 
       <div className="row between wrap" style={{ fontSize: 12, color: brand.colors.muted }}>

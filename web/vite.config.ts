@@ -21,7 +21,7 @@ export default defineConfig({
         description: brand.tagline,
         lang: 'hr',
         theme_color: brand.colors.night,
-        background_color: brand.colors.night,
+        background_color: brand.colors.white,
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',

@@ -13,14 +13,18 @@ export function Logo() {
   );
 }
 
-export function TopBar({ sub, right }: { sub?: ReactNode; right?: ReactNode }) {
+/** Zaglavlje s logom kao u Zemljici 1. `below` je red ispod naslova, npr. Jutro / Podne / Večer na karti. */
+export function TopBar({ sub, right, below }: { sub?: ReactNode; right?: ReactNode; below?: ReactNode }) {
   return (
     <header className="topbar">
-      <div style={{ minWidth: 0 }}>
-        <Logo />
-        {sub && <div className="sub">{sub}</div>}
+      <div className="topbar-row">
+        <div style={{ minWidth: 0 }}>
+          <Logo />
+          {sub && <div className="sub">{sub}</div>}
+        </div>
+        {right}
       </div>
-      {right}
+      {below}
     </header>
   );
 }

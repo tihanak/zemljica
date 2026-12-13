@@ -4,6 +4,7 @@ import { LangContext, useT, type Lang } from './i18n';
 import { DEMO } from './lib/api';
 import { SessionProvider, useSession } from './lib/session';
 import { Icon } from './components/Icon';
+import { Toaster } from './lib/toast';
 import { MapScreen } from './screens/MapScreen';
 import { SavedScreen } from './screens/SavedScreen';
 import { SellScreen, NewListingScreen, ListingScreen } from './screens/SellScreens';
@@ -17,8 +18,11 @@ function BottomNav() {
   return (
     <nav className="bottomnav" aria-label="Glavni izbornik">
       <NavLink to="/" end><Icon name="map" />{t('nav.map')}</NavLink>
-      <NavLink to="/spremljeno"><Icon name="bookmark" />{t('nav.saved')}</NavLink>
-      <NavLink to="/prodajem" className="sell"><Icon name="plus" width={2.5} />{t('nav.sell')}</NavLink>
+      <NavLink to="/spremljeno">
+        <Icon name="bookmark" />{t('nav.saved')}
+        {!!me?.notifications && <span className="badge" aria-label={`${me.notifications} novih obavijesti`}>{me.notifications}</span>}
+      </NavLink>
+      <NavLink to="/prodajem"><Icon name="plus" width={2.5} />{t('nav.sell')}</NavLink>
       <NavLink to="/poruke">
         <Icon name="chat" />{t('nav.messages')}
         {!!me?.unread && <span className="badge" aria-label={`${me.unread} nepročitano`}>{me.unread}</span>}
@@ -53,6 +57,7 @@ function Shell() {
         </Routes>
       </main>
       {!inThread && <BottomNav />}
+      <Toaster />
     </div>
   );
 }

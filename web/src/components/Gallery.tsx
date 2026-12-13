@@ -25,12 +25,14 @@ export function Gallery({ urls, alt, height = 300 }: { urls: string[]; alt: stri
       </div>
       {urls.length > 1 && (
         <>
-          <span className="gallery-count mono">{i + 1}/{urls.length}</span>
           <div className="gallery-dots" aria-hidden="true">{urls.map((u, n) => <span key={u} className={n === i ? 'on' : ''} />)}</div>
           {i > 0 && <button className="gallery-nav prev" aria-label="Prethodna" onClick={() => go(i - 1)}><Icon name="back" size={18} width={2.5} /></button>}
           {i < urls.length - 1 && <button className="gallery-nav next" aria-label="Sljedeća" onClick={() => go(i + 1)}><Icon name="back" size={18} width={2.5} /></button>}
         </>
       )}
+      <button className="photo-count press" onClick={() => setFull(i)}>
+        <Icon name="photos" size={16} />{urls.length === 1 ? '1 fotografija' : urls.length < 5 ? `${urls.length} fotografije` : `${urls.length} fotografija`}
+      </button>
       {full !== null && <Lightbox urls={urls} start={full} alt={alt} onClose={() => setFull(null)} />}
     </div>
   );
@@ -39,6 +41,7 @@ export function Gallery({ urls, alt, height = 300 }: { urls: string[]; alt: stri
 function Lightbox({ urls, start, alt, onClose }: { urls: string[]; start: number; alt: string; onClose: () => void }) {
   const strip = useRef<HTMLDivElement>(null);
   const [i, setI] = useState(start);
+  const go = (n: number) => strip.current?.scrollTo({ left: n * strip.current.clientWidth, behavior: 'smooth' });
   useEffect(() => {
     const el = strip.current;
     if (el) el.scrollLeft = start * el.clientWidth;
@@ -58,7 +61,16 @@ function Lightbox({ urls, start, alt, onClose }: { urls: string[]; start: number
         {urls.map((u, n) => <div key={u} className="lightbox-item"><img src={u} alt={`${alt}, fotografija ${n + 1}`} /></div>)}
       </div>
       <button className="round-btn soft lightbox-close" aria-label="Zatvori" onClick={onClose}><Icon name="close" width={2.5} /></button>
-      {urls.length > 1 && <span className="gallery-count mono" style={{ bottom: 'calc(24px + env(safe-area-inset-bottom))', top: 'auto', left: '50%', right: 'auto', transform: 'translateX(-50%)' }}>{i + 1}/{urls.length}</span>}
+      {urls.length > 1 && (
+        <>
+          <span className="gallery-count" style={{ left: '50%', right: 'auto', transform: 'translateX(-50%)', background: 'transparent', color: '#C3CAD9', fontSize: 14 }}>{i + 1} / {urls.length}</span>
+          <div className="lightbox-thumbs">
+            {urls.slice(0, 6).map((u, n) => (
+              <button key={u} aria-label={`Prikaži fotografiju ${n + 1}`} aria-pressed={n === i} onClick={() => go(n)}><img src={u} alt="" /></button>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

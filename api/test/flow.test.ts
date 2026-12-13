@@ -148,7 +148,8 @@ describe('tok: oglas, provjera, pretplata, upit', () => {
 
   it('vlasnikova rečenica, bilješke rukom i fotografija', async () => {
     const notes = [{ t: 'line', pts: [[100, 100], [200, 150], [300, 120]] }, { t: 'text', x: 400, y: 300, s: 'smokva, 60 god.' }];
-    const r = await call('PATCH', `/api/listings/${listingId}`, owner, { ownerQuote: 'Tu je djed posadio prve masline.', notes });
+    const r = await call('PATCH', `/api/listings/${listingId}`, owner, { ownerQuote: 'Tu je djed posadio prve masline.', notes,
+      story: [{ year: '1952.', text: 'Djed je posadio orah.' }], day: { morning: '6:40 sunce u kuhinji', noon: 'hlad pod orahom', evening: 'zalazak iza vrta' } });
     expect(r.status).toBe(200);
     expect((await call('PATCH', `/api/listings/${listingId}`, buyer, { ownerQuote: 'x' })).status).toBe(403);
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -165,6 +166,8 @@ describe('tok: oglas, provjera, pretplata, upit', () => {
     expect(at.body.listing).toMatchObject({ owner_quote: 'Tu je djed posadio prve masline.' });
     expect(at.body.listing.photos).toHaveLength(2);
     expect(at.body.listing.notes).toHaveLength(2);
+    expect(at.body.listing.story).toEqual([{ year: '1952.', text: 'Djed je posadio orah.' }]);
+    expect(at.body.listing.day.noon).toBe('hlad pod orahom');
     expect(JSON.stringify(at.body)).not.toContain('photo_path');
     const [p1, p2] = at.body.listing.photos;
     const img = await app.inject({ method: 'GET', url: `/api/listings/${listingId}/photos/${p1}` });
