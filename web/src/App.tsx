@@ -1,0 +1,75 @@
+import { useMemo, useState } from 'react';
+import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { LangContext, useT, type Lang } from './i18n';
+import { DEMO } from './lib/api';
+import { SessionProvider, useSession } from './lib/session';
+import { Icon } from './components/Icon';
+import { Toaster } from './lib/toast';
+import { MapScreen } from './screens/MapScreen';
+import { SavedScreen } from './screens/SavedScreen';
+import { SellScreen, NewListingScreen, ListingScreen } from './screens/SellScreens';
+import { MessagesScreen, ConversationScreen } from './screens/MessagesScreens';
+import { ProfileScreen } from './screens/ProfileScreen';
+import { AdminScreen } from './screens/AdminScreen';
+
+function BottomNav() {
+  const t = useT();
+  const { me } = useSession();
+  return (
+    <nav className="bottomnav" aria-label="Glavni izbornik">
+      <NavLink to="/" end><Icon name="map" />{t('nav.map')}</NavLink>
+      <NavLink to="/spremljeno">
+        <Icon name="bookmark" />{t('nav.saved')}
+        {!!me?.notifications && <span className="badge" aria-label={`${me.notifications} novih obavijesti`}>{me.notifications}</span>}
+      </NavLink>
+      <NavLink to="/prodajem"><Icon name="plus" width={2.5} />{t('nav.sell')}</NavLink>
+      <NavLink to="/poruke">
+        <Icon name="chat" />{t('nav.messages')}
+        {!!me?.unread && <span className="badge" aria-label={`${me.unread} nepročitano`}>{me.unread}</span>}
+      </NavLink>
+      <NavLink to="/profil"><Icon name="user" />{t('nav.profile')}</NavLink>
+    </nav>
+  );
+}
+
+function Shell() {
+  const loc = useLocation();
+  const t = useT();
+  const inThread = /^\/poruke\/.+/.test(loc.pathname);
+  return (
+    <div className="app">
+      {DEMO && <div className="demo-banner">{t('demo.banner')}</div>}
+      <main className="app-main">
+        {/* karta ostaje montirana da se ne učitava ponovno pri promjeni kartice */}
+        <div style={{ display: loc.pathname === '/' ? 'block' : 'none', position: 'absolute', inset: 0 }}>
+          <MapScreen active={loc.pathname === '/'} />
+        </div>
+        <Routes>
+          <Route path="/" element={null} />
+          <Route path="/spremljeno" element={<SavedScreen />} />
+          <Route path="/prodajem" element={<SellScreen />} />
+          <Route path="/prodajem/novi" element={<NewListingScreen />} />
+          <Route path="/prodajem/:id" element={<ListingScreen />} />
+          <Route path="/poruke" element={<MessagesScreen />} />
+          <Route path="/poruke/:id" element={<ConversationScreen />} />
+          <Route path="/profil" element={<ProfileScreen />} />
+          <Route path="/admin" element={<AdminScreen />} />
+        </Routes>
+      </main>
+      {!inThread && <BottomNav />}
+      <Toaster />
+    </div>
+  );
+}
+
+export function App() {
+  const [lang, setLangState] = useState<Lang>(() => { try { return (localStorage.getItem('zemljica.lang') as Lang) || 'hr'; } catch { return 'hr'; } });
+  const value = useMemo(() => ({ lang, setLang: (l: Lang) => { try { localStorage.setItem('zemljica.lang', l); } catch { /* */ } document.documentElement.lang = l; setLangState(l); } }), [lang]);
+  return (
+    <LangContext.Provider value={value}>
+      <SessionProvider>
+        <Shell />
+      </SessionProvider>
+    </LangContext.Provider>
+  );
+}

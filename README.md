@@ -1,3 +1,113 @@
-# Zemljica
+# zemljica by Landkin
 
-Katastarske čestice na prodaju izravno od provjerenih vlasnika.
+Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš česticu, vidiš je li na prodaju i pišeš izravno provjerenom vlasniku. Bez agencija i bez provizije. **Osnovni oglas je besplatan zauvijek**; dodatne mogućnosti (isticanje, više fotografija, izvještaj o čestici) bit će neobavezni plaćeni dodaci.
+
+**Pregled na mobitelu** (bez poslužitelja, isječak stvarnog katastra Varaždina, izmišljeni primjeri oglasa): https://claude.ai/artifact/3GBs9X2ra7nUxbatT2DuEh
+
+**Pokrivenost:** uvoz radi za cijelu Hrvatsku (svih ~3.500 katastarskih općina iz DGU ATOM servisa). Za lokalni razvoj dovoljna su 4 k.o. oko Varaždina.
+
+> Dizajn „Zemljica · spojeno": noć + žar, rukom zaokružena čestica, vlasnikova rečenica prva, bilješke vlasnika nacrtane po čestici, galerija cijelih fotografija. Ime, boje i fontovi su na jednom mjestu ([`web/src/brand.ts`](web/src/brand.ts) i ikone u `web/public/`), a tekstovi sučelja u [`web/src/i18n/`](web/src/i18n/) (hrvatski + engleski), pa se izgled i jezik mogu promijeniti bez diranja ostatka koda.
+
+## Što radi (MVP)
+
+| Dio | Stanje |
+| --- | --- |
+| Katastarska karta s GPS-om, dodir na česticu, pretraga po k.o. i broju | gotovo |
+| Kartica čestice: k.č., k.o., površina, način uporabe, zgrade, oznaka „na prodaju", cijena | gotovo |
+| Upit vlasniku i poruke unutar aplikacije (e-mail i telefon ostaju skriveni) | gotovo |
+| Oglas vlasnika na jednu ili više čestica | gotovo |
+| Provjera vlasništva: učitavanje osobne i ZK izvatka, ručna provjera u adminu | gotovo (ručno) |
+| Vlasnikova rečenica, bilješke nacrtane prstom po obliku čestice | gotovo |
+| Galerija fotografija (do 10 u besplatnom oglasu), prikaz preko cijelog ekrana | gotovo (pohrana na disku poslužitelja) |
+| Besplatan osnovni oglas | gotovo; pretplata ostaje u kodu, uključuje se s `SUBSCRIPTIONS_ENABLED=true` |
+| Spremljene čestice, HR/EN sučelje, rad kao instalirana aplikacija (PWA) | gotovo |
+| Obavijesti e-mailom | samo zapis u log |
+| Plaćeni dodaci, NIAS prijava, fiskalizacija | nije u ovoj verziji |
+
+## Pokretanje na svom računalu
+
+Potrebno: [Node.js 22+](https://nodejs.org) i [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+
+```bash
+git clone https://github.com/tihanak/zemljica.git
+cd zemljica
+cp .env.example .env
+npm install
+
+npm run db:up            # pokreće PostgreSQL + PostGIS u Dockeru
+npm run import:varazdin  # preuzima katastar 4 k.o. s DGU-a i uvozi ga (oko 1 minute)
+npm run seed             # testni korisnici i nekoliko DEMO oglasa
+npm run dev              # API na :8787, aplikacija na http://localhost:5173
+```
+
+Otvori **http://localhost:5173**. Na mobitelu u istoj Wi-Fi mreži otvori `http://<IP-računala>:5173` (GPS u pregledniku traži HTTPS, pa na mobitelu za pravi test lokacije treba objava na poslužitelju ili tunel, npr. `npx localtunnel --port 5173`).
+
+**Testni računi** (lozinka `zemljica123`):
+
+- `kupac@zemljica.test`: šalje upite
+- `vlasnik@zemljica.test`: ima DEMO oglase i jedan započeti razgovor
+- `admin@zemljica.test`: provjera vlasništva (Profil → Provjera vlasništva)
+
+### Katastar cijele Hrvatske
+
+```bash
+npm run import -w api -- --all                 # sve k.o. iz DGU feeda, 3 paralelno
+npm run import -w api -- --all --limit 50      # probno: prvih 50 k.o.
+npm run import -w api -- 312169 312215         # pojedine k.o. po matičnom broju (npr. Ivanec, Lepoglava)
+npm run import -w api -- --zip ./ko-331325.zip # iz već preuzete datoteke
+```
+
+`--all` preskače k.o. koje su već ažurne, pa se prekinut uvoz samo ponovno pokrene, a tjedno osvježavanje (npr. cron u nedjelju noću) uvozi samo ono što je DGU promijenio. Neuspjele k.o. zapisuju se u `api/.cache/import-errors.json` i uvoze se pri sljedećem pokretanju. Čestice koje su dio oglasa nikad se ne brišu.
+
+Za cijelu Hrvatsku (mjereno 13. 12. 2026.): oko 1,6 GB preuzimanja (paketi se brišu nakon uvoza), svih 3.502 k.o. s 14,56 milijuna čestica, baza 8,3 GB, uvoz oko 75 minuta s 3 paralelna preuzimanja. Dodir na česticu traje 5 do 45 ms, pločica karte 25 do 85 ms. Za produkciju je dovoljan poslužitelj s 4 GB RAM-a i 40 GB diska.
+
+**Druge zemlje** (Slovenija, BiH, Srbija) imaju svoje katastarske servise i formate. Uvoz za njih bit će zaseban modul pored `api/src/import/dgu.ts` koji puni iste tablice (`cadastral_municipality`, `parcel`, `building`), pa ostatak aplikacije ostaje isti.
+
+### Pregled bez poslužitelja (za prezentaciju)
+
+```bash
+npm run export:demo -w api   # isječak katastra iz lokalne baze u web/public/demo/
+npm run build:demo -w web    # web/dist-demo: statična aplikacija, API se oponaša u pregledniku
+```
+
+Fotografije primjera stavljaju se u `web/public/demo/foto/` (nisu u repozitoriju).
+
+### Testovi
+
+```bash
+npm test          # API: cijeli tok oglas → provjera → pretplata → upit (treba pokrenutu bazu)
+npm run typecheck
+```
+
+## Kako je složeno
+
+```
+api/   Node + Fastify + PostgreSQL/PostGIS
+  migrations/               shema (čestice, zgrade, korisnici, oglasi, fotografije, pretplate, poruke)
+  src/import/               uvoz DGU ATOM paketa (GML) bez GDAL-a
+  src/routes/               REST API + vektorske pločice /tiles/{z}/{x}/{y}.pbf iz PostGIS-a
+  src/lib/billing.ts        plaćanje: "stub" sada, mjesto za Stripe
+  src/tools/export-demo.ts  izvoz isječka za pregled bez poslužitelja
+web/   React + MapLibre GL + Vite PWA
+  src/brand.ts              ime, boje, fontovi, početni prikaz karte, podloga
+  src/i18n/                 tekstovi (hr, en)
+  src/screens/              Karta, Upoznaj zemljicu, Spremljeno, Prodajem, Poruke, Profil, Admin
+  src/lib/demo.ts           oponašanje API-ja za pregled (VITE_DEMO=1)
+```
+
+Oglas je javno vidljiv čim administrator potvrdi vlasništvo (pogled `live_listing` u bazi). Ako se uključi `SUBSCRIPTIONS_ENABLED=true`, uz to treba i aktivna pretplata.
+
+## Podaci i pravila
+
+- **Katastar:** katastarski plan Državne geodetske uprave preuzet s ATOM servisa (`oss.uredjenazemlja.hr`). Ponovna uporaba je besplatna i dopuštena u komercijalne svrhe uz oznaku *„Sadrži podatke Državne geodetske uprave"* s nazivom i datumom podataka (Pravilnik NN 56/23, čl. 19). Oznaka se prikazuje na karti.
+- **GDPR:** uvoze se samo broj, površina i način uporabe čestice. Podaci o posjednicima se ne preuzimaju. Kupcima se prikazuje samo ime i inicijal prezimena vlasnika oglasa. Dokumenti za provjeru spremaju se izvan javnog weba i vidi ih samo administrator.
+- **Podloga karte:** OpenStreetMap pločice su dobre za razvoj. Za javno lansiranje treba vlastiti ili plaćeni izvor (npr. MapTiler) jer OSM ne dopušta veći promet; mijenja se u `brand.ts`.
+
+## Prije pilota
+
+- [ ] Pisano potvrditi s DGU-om uvjete javnog prikaza katastarskog sloja i učestalost osvježavanja
+- [ ] Plaćeni dodaci: Stripe + fiskalizacija računa (`api/src/lib/billing.ts`)
+- [ ] Slanje e-mail obavijesti (`api/src/lib/notify.ts`)
+- [ ] Fotografije u S3-kompatibilnoj pohrani u EU (sada disk poslužitelja), smanjivanje i uklanjanje EXIF lokacije
+- [ ] Uvjeti korištenja, politika privatnosti, pravna provjera
+- [ ] Objava na poslužitelju u EU (Hetzner/DigitalOcean) s HTTPS-om
