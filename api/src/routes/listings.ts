@@ -9,12 +9,14 @@ import { config } from '../config.js';
 import { requireUser } from '../lib/auth.js';
 import { HttpError, badRequest, forbidden, notFound } from '../lib/errors.js';
 import { billing } from '../lib/billing.js';
+import { listingLive, listingSold, parcelTaken, priceChanged } from '../lib/events.js';
 
 const ListingInput = z.object({
   kind: z.enum(['zemljiste', 'kuca']),
   title: z.string().trim().min(3, 'Naslov je prekratak').max(120),
   description: z.string().trim().max(4000).default(''),
-  priceEur: z.coerce.number().int().positive('Upiši cijenu u eurima'),
+  // cijena je obavezna: bez "cijena na upit" i bez 1 € za izbacivanje na vrh
+  priceEur: z.coerce.number().int().min(100, 'Upiši stvarnu cijenu u eurima (najmanje 100 €)'),
   parcelIds: z.array(z.coerce.number().int()).min(1, 'Odaberi barem jednu česticu').max(20),
   ownerQuote: z.string().trim().max(200).optional(),
 });
@@ -34,7 +36,13 @@ const ALLOWED_MIME = new Set(['application/pdf', 'image/jpeg', 'image/png', 'ima
 export async function listingView(id: string) {
   return one(
     `SELECT l.id, l.owner_id, l.kind, l.title, l.description, l.price_eur, l.status, l.review_note, l.verified_at,
-            l.owner_quote, l.notes, l.created_at, l.updated_at,
+            l.owner_quote, l.notes, l.created_at, l.updated_at, l.confirmed_at,
+            (SELECT value::int FROM app_setting WHERE key = 'confirm_days') AS confirm_days,
+            (SELECT json_agg(json_build_object('price_eur', h.price_eur, 'changed_at', h.changed_at) ORDER BY h.changed_at) FROM listing_price h WHERE h.listing_id = l.id) AS price_history,
+            (SELECT count(DISTINCT w.user_id)::int FROM (
+               SELECT f.user_id FROM favorite f JOIN listing_parcel lp ON lp.parcel_id = f.parcel_id WHERE lp.listing_id = l.id
+               UNION SELECT i.user_id FROM parcel_interest i JOIN listing_parcel lp ON lp.parcel_id = i.parcel_id WHERE lp.listing_id = l.id) w
+             WHERE w.user_id <> l.owner_id) AS interest_count,
             (SELECT max(s.current_period_end) FROM subscription s WHERE s.listing_id = l.id AND s.status = 'active') AS paid_until,
             EXISTS (SELECT 1 FROM live_listing ll WHERE ll.id = l.id) AS is_live,
             (SELECT ST_AsGeoJSON(ST_Union(p.geom), 7)::json FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id) AS geometry,
@@ -72,12 +80,9 @@ export async function listingRoutes(app: FastifyInstance) {
     const body = ListingInput.parse(req.body);
     const found = await q('SELECT id FROM parcel WHERE id = ANY($1)', [body.parcelIds]);
     if (found.length !== new Set(body.parcelIds).size) throw badRequest('Neka od odabranih čestica ne postoji');
-    const taken = await one(
-      `SELECT p.broj FROM listing_parcel lp JOIN listing l ON l.id = lp.listing_id JOIN parcel p ON p.id = lp.parcel_id
-       WHERE lp.parcel_id = ANY($1) AND l.status IN ('pending_review', 'approved') LIMIT 1`,
-      [body.parcelIds],
-    );
-    if (taken) throw new HttpError(409, `Čestica ${taken.broj} je već u aktivnom oglasu`);
+    // jedan aktivan oglas po čestici: duplikat tehnički ne može postojati
+    const taken = await parcelTaken(body.parcelIds);
+    if (taken) throw new HttpError(409, `Čestica ${taken} već ima aktivan oglas`);
     const id = await tx(async (c) => {
       const r = await c.query(
         `INSERT INTO listing (owner_id, kind, title, description, price_eur, owner_quote) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
@@ -85,6 +90,7 @@ export async function listingRoutes(app: FastifyInstance) {
       );
       const lid = r.rows[0].id as string;
       await c.query('INSERT INTO listing_parcel (listing_id, parcel_id) SELECT $1, unnest($2::bigint[]) ON CONFLICT DO NOTHING', [lid, body.parcelIds]);
+      await c.query('INSERT INTO listing_price (listing_id, price_eur) VALUES ($1, $2)', [lid, body.priceEur]);
       return lid;
     });
     return listingView(id);
@@ -96,7 +102,7 @@ export async function listingRoutes(app: FastifyInstance) {
     const body = z.object({
       title: z.string().trim().min(3).max(120).optional(),
       description: z.string().trim().max(4000).optional(),
-      priceEur: z.coerce.number().int().positive().optional(),
+      priceEur: z.coerce.number().int().min(100, 'Upiši stvarnu cijenu u eurima (najmanje 100 €)').optional(),
       status: z.enum(['paused', 'sold', 'approved']).optional(),
       ownerQuote: z.string().trim().max(200).optional(),
       notes: Notes.optional(),
@@ -109,11 +115,18 @@ export async function listingRoutes(app: FastifyInstance) {
       `UPDATE listing SET title = coalesce($2, title), description = coalesce($3, description),
               price_eur = coalesce($4, price_eur), status = coalesce($5, status),
               owner_quote = CASE WHEN $6::text IS NULL THEN owner_quote ELSE nullif($6, '') END,
-              notes = coalesce($7::jsonb, notes), updated_at = now()
+              notes = coalesce($7::jsonb, notes), updated_at = now(),
+              confirmed_at = CASE WHEN $5 = 'approved' THEN now() ELSE confirmed_at END
        WHERE id = $1`,
       [id, body.title ?? null, body.description ?? null, body.priceEur ?? null, body.status ?? null,
        body.ownerQuote ?? null, body.notes ? JSON.stringify(body.notes) : null],
     );
+    if (body.priceEur && body.priceEur !== l.price_eur) {
+      await q('INSERT INTO listing_price (listing_id, price_eur) VALUES ($1, $2)', [id, body.priceEur]);
+      if (l.status === 'approved') await priceChanged(id, l.price_eur, body.priceEur);
+    }
+    if (body.status === 'sold') await listingSold(id);
+    if (body.status === 'approved' && l.status === 'paused') await listingLive(id);
     return listingView(id);
   });
 
@@ -147,7 +160,21 @@ export async function listingRoutes(app: FastifyInstance) {
     const docs = await q<{ doc_type: string }>('SELECT DISTINCT doc_type FROM verification_document WHERE listing_id = $1', [id]);
     const have = new Set(docs.map((d) => d.doc_type));
     if (!have.has('osobna') || !have.has('zk_izvadak')) throw badRequest('Za provjeru trebaju osobna iskaznica i zemljišnoknjižni izvadak');
+    const parcels = (await q<{ parcel_id: number }>('SELECT parcel_id FROM listing_parcel WHERE listing_id = $1', [id])).map((r) => r.parcel_id);
+    const taken = await parcelTaken(parcels, id);
+    if (taken) throw new HttpError(409, `Čestica ${taken} već ima aktivan oglas`);
     await q(`UPDATE listing SET status = 'pending_review', review_note = NULL, updated_at = now() WHERE id = $1`, [id]);
+    return listingView(id);
+  });
+
+  /** "Još je na prodaju": vlasnik potvrđuje oglas svakih 30 dana, inače se skriva s karte. */
+  app.post('/api/listings/:id/confirm', { preHandler: requireUser }, async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const l = await ownListing(id, req.user.id);
+    if (l.status !== 'approved') throw badRequest('Potvrditi se može samo objavljen oglas');
+    const wasHidden = !(await one('SELECT 1 FROM live_listing WHERE id = $1', [id]));
+    await q('UPDATE listing SET confirmed_at = now(), updated_at = now() WHERE id = $1', [id]);
+    if (wasHidden) await listingLive(id);
     return listingView(id);
   });
 

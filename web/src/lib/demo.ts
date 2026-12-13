@@ -4,6 +4,7 @@
  * a korisnici, oglasi i poruke žive u localStorage ovog uređaja.
  */
 import { ApiError, demoPhotos, getToken, type Note } from './api';
+import { bbox, contains, featureAt, labelPoint, polys } from './geo';
 
 const BASE = import.meta.env.BASE_URL;
 const KEY = 'zemljica.demo.v3';
@@ -40,34 +41,7 @@ function load() {
   return data;
 }
 
-// ---------- geometrija ----------
-const polys = (g: GeoJSON.Polygon | GeoJSON.MultiPolygon): number[][][][] => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates);
-function inRing(x: number, y: number, r: number[][]) {
-  let c = false;
-  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-    if ((r[i][1] > y) !== (r[j][1] > y) && x < ((r[j][0] - r[i][0]) * (y - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
-  }
-  return c;
-}
-const contains = (g: GeoJSON.Polygon | GeoJSON.MultiPolygon, x: number, y: number) =>
-  polys(g).some((p) => inRing(x, y, p[0]) && !p.slice(1).some((h) => inRing(x, y, h)));
-function bbox(g: GeoJSON.Polygon | GeoJSON.MultiPolygon) {
-  let w = 180, s = 90, e = -180, n = -90;
-  for (const p of polys(g)) for (const [x, y] of p[0]) { if (x < w) w = x; if (x > e) e = x; if (y < s) s = y; if (y > n) n = y; }
-  return [w, s, e, n];
-}
-/** Točka sigurno unutar čestice (za oznaku cijene): središte okvira ili najbliži vrh prema njemu. */
-function labelPoint(g: GeoJSON.Polygon | GeoJSON.MultiPolygon): [number, number] {
-  const [w, s, e, n] = bbox(g);
-  const cx = (w + e) / 2, cy = (s + n) / 2;
-  if (contains(g, cx, cy)) return [cx, cy];
-  const ring = polys(g)[0][0];
-  for (let k = 0.1; k < 1; k += 0.1) for (const [x, y] of ring) {
-    const px = x + (cx - x) * k, py = y + (cy - y) * k;
-    if (contains(g, px, py)) return [px, py];
-  }
-  return [ring[0][0], ring[0][1]];
-}
+// ---------- geometrija (zajednička s radom bez signala) ----------
 const union = (fs: Feature[]): GeoJSON.MultiPolygon => ({ type: 'MultiPolygon', coordinates: fs.flatMap((f) => polys(f.geometry)) });
 
 // ---------- stanje ----------
@@ -234,7 +208,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
   if (P === '/api/parcels/at') {
     const x = Number(qp.get('lng')), y = Number(qp.get('lat'));
     const { list } = await load();
-    const f = list.find((f) => { const [w, so, e, n] = bbox(f.geometry); return x >= w && x <= e && y >= so && y <= n && contains(f.geometry, x, y); });
+    const f = featureAt(list, x, y);
     if (!f) throw err(404, 'Nema čestice');
     return out(await parcelView(s, f));
   }

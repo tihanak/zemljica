@@ -155,6 +155,9 @@ export async function importKoZip(zipPath: string, dataUpdated?: string, opts: {
     }
 
     await c.query(`UPDATE cadastral_municipality SET extent = (SELECT ST_Envelope(ST_Extent(geom)::geometry) FROM parcel WHERE ko_id = $1) WHERE id = $1`, [koId]);
+    // broj čestica (stupac iz migracije 005; stariji uvozi ga nemaju)
+    await c.query(`DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'cadastral_municipality' AND column_name = 'parcel_count')
+                   THEN UPDATE cadastral_municipality SET parcel_count = (SELECT count(*) FROM parcel WHERE ko_id = ${koId}) WHERE id = ${koId}; END IF; END $$`);
 
     return { koId, name: koName, parcels: parcels.length, buildings: buildings.length, landUseParts: uses.length, keptReferenced: kept.rows[0].n };
   });

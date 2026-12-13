@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import { requireAdmin } from '../lib/auth.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { notify } from '../lib/notify.js';
+import { listingLive, parcelTaken } from '../lib/events.js';
 import { listingView } from './listings.js';
 
 /**
@@ -44,11 +45,18 @@ export async function adminRoutes(app: FastifyInstance) {
     if (!l) throw notFound('Oglas nije pronađen');
     if (l.status !== 'pending_review') throw badRequest('Oglas nije na čekanju za provjeru');
     if (!approve && !note) throw badRequest('Upiši razlog odbijanja');
+    if (approve) {
+      const parcels = (await q<{ parcel_id: number }>('SELECT parcel_id FROM listing_parcel WHERE listing_id = $1', [id])).map((r) => r.parcel_id);
+      const taken = await parcelTaken(parcels, id);
+      if (taken) throw badRequest(`Čestica ${taken} već ima aktivan oglas drugog vlasnika`);
+    }
     await q(
-      `UPDATE listing SET status = $2, review_note = $3, verified_at = CASE WHEN $2 = 'approved' THEN now() ELSE NULL END, updated_at = now() WHERE id = $1`,
+      `UPDATE listing SET status = $2, review_note = $3, verified_at = CASE WHEN $2 = 'approved' THEN now() ELSE NULL END,
+              confirmed_at = CASE WHEN $2 = 'approved' THEN now() ELSE confirmed_at END, updated_at = now() WHERE id = $1`,
       [id, approve ? 'approved' : 'rejected', note ?? null],
     );
-    notify(l.owner_id, approve ? `Oglas "${l.title}" je odobren` : `Oglas "${l.title}" treba doradu`);
+    notify(l.owner_id, approve ? `Oglas "${l.title}" je odobren i vidljiv na karti` : `Oglas "${l.title}" treba doradu`, { kind: 'review', listingId: id });
+    if (approve) await listingLive(id);
     return listingView(id);
   });
 }

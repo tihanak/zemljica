@@ -93,7 +93,7 @@ describe('tok: oglas, provjera, pretplata, upit', () => {
   });
 
   it('druga osoba ne može oglasiti istu česticu', async () => {
-    const r = await call('POST', '/api/listings', buyer, { kind: 'zemljiste', title: 'Tuđe', priceEur: 1, parcelIds: [9999990001] });
+    const r = await call('POST', '/api/listings', buyer, { kind: 'zemljiste', title: 'Tuđe', priceEur: 1000, parcelIds: [9999990001] });
     expect(r.status).toBe(409);
   });
 

@@ -12,5 +12,10 @@ export const config = {
   /** Minimalni zoom na kojem se iscrtavaju čestice (vektorske pločice). */
   parcelMinZoom: 14,
   /** Fotografija u besplatnom osnovnom oglasu (više njih može biti plaćeni dodatak). */
+  /**
+   * 9. Sloj građevinskog područja: WMS predložak (GetMap s {bbox-epsg-3857}). Prazno = isključeno
+   * dok se ne potvrdi izvor i uvjeti za svaku županiju (vidi dokument o funkcionalnostima).
+   */
+  buildingZoneWms: process.env.BUILDING_ZONE_WMS ?? '',
   freePhotos: Number(process.env.FREE_PHOTOS ?? 10),
 };

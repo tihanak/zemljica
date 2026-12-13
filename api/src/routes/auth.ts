@@ -46,6 +46,7 @@ export async function authRoutes(app: FastifyInstance) {
        WHERE m.read_at IS NULL AND m.sender_id <> $1 AND (c.buyer_id = $1 OR l.owner_id = $1)`,
       [req.user.id],
     );
-    return { ...u, unread: unread?.n ?? 0 };
+    const notes = await one<{ n: number }>('SELECT count(*)::int AS n FROM notification WHERE user_id = $1 AND read_at IS NULL', [req.user.id]);
+    return { ...u, unread: unread?.n ?? 0, notifications: notes?.n ?? 0 };
   });
 }

@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { q, one, tx } from '../db.js';
 import { publicName, requireUser } from '../lib/auth.js';
-import { badRequest, forbidden, notFound } from '../lib/errors.js';
+import { HttpError, badRequest, forbidden, notFound } from '../lib/errors.js';
 import { notify } from '../lib/notify.js';
 
 const Body = z.object({ body: z.string().trim().min(1, 'Poruka je prazna').max(4000) });
@@ -16,6 +16,12 @@ export async function messageRoutes(app: FastifyInstance) {
     const l = await one('SELECT id, owner_id, title FROM live_listing WHERE id = $1', [id]);
     if (!l) throw notFound('Oglas nije aktivan');
     if (l.owner_id === req.user.id) throw badRequest('Ne možeš poslati upit za vlastiti oglas');
+    // 7. Zaštita vlasnika: ista poruka na mnogo oglasa u jednom danu (agencije, prevaranti) se blokira.
+    const same = await one<{ n: number }>(
+      `SELECT count(DISTINCT c.listing_id)::int AS n FROM message m JOIN conversation c ON c.id = m.conversation_id
+       WHERE m.sender_id = $1 AND m.body = $2 AND m.created_at > now() - interval '24 hours' AND c.listing_id <> $3`,
+      [req.user.id, body, id]);
+    if ((same?.n ?? 0) >= 3) throw new HttpError(429, 'Istu poruku već si poslao na više oglasa danas. Napiši poruku za ovu zemljicu.');
     const convId = await tx(async (c) => {
       const r = await c.query(
         `INSERT INTO conversation (listing_id, buyer_id) VALUES ($1, $2)
@@ -36,17 +42,20 @@ export async function messageRoutes(app: FastifyInstance) {
               CASE WHEN l.owner_id = $1 THEN bu.display_name ELSE ow.display_name END AS other_name,
               (SELECT p.broj FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id ORDER BY p.broj LIMIT 1) AS parcel_broj,
               last.body AS last_body, last.created_at AS last_at,
-              (SELECT count(*)::int FROM message m WHERE m.conversation_id = c.id AND m.sender_id <> $1 AND m.read_at IS NULL) AS unread
+              (SELECT count(*)::int FROM message m WHERE m.conversation_id = c.id AND m.sender_id <> $1 AND m.read_at IS NULL) AS unread,
+              last.sender_id AS last_sender,
+              -- 7. Rok za odgovor: vlasnik vidi do kada bi trebao odgovoriti (48 sati od kupčeve poruke)
+              CASE WHEN l.owner_id = $1 AND last.sender_id <> $1 THEN last.created_at + interval '48 hours' END AS reply_due
        FROM conversation c
        JOIN listing l ON l.id = c.listing_id
        JOIN app_user bu ON bu.id = c.buyer_id
        JOIN app_user ow ON ow.id = l.owner_id
-       JOIN LATERAL (SELECT body, created_at FROM message m WHERE m.conversation_id = c.id ORDER BY created_at DESC LIMIT 1) last ON true
+       JOIN LATERAL (SELECT body, created_at, sender_id FROM message m WHERE m.conversation_id = c.id ORDER BY created_at DESC LIMIT 1) last ON true
        WHERE c.buyer_id = $1 OR l.owner_id = $1
        ORDER BY last.created_at DESC`,
       [req.user.id],
     );
-    return rows.map((r) => ({ ...r, other_name: publicName(r.other_name) }));
+    return rows.map(({ last_sender, ...r }) => ({ ...r, other_name: publicName(r.other_name) }));
   });
 
   async function participant(convId: string, userId: string) {
