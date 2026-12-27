@@ -16,7 +16,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
-        name: `${brand.name} ${brand.byline}`,
+        name: brand.name,
         short_name: brand.name,
         description: brand.tagline,
         lang: 'hr',

@@ -1,3 +1,4 @@
+import { locale } from '../i18n';
 import { DEMO } from './api';
 import type { Deal } from './deal';
 /**
@@ -48,7 +49,7 @@ export function circle(center: [number, number], radiusM: number, steps = 72): G
   }
   return { type: 'Polygon', coordinates: [ring] };
 }
-export const fmtDistance = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toLocaleString('hr-HR', { maximumFractionDigits: 1 })} km`);
+export const fmtDistance = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })} km`);
 
 /** Duljina zajedničkog ruba dviju čestica u metrima (preklapanje kolinearnih stranica). */
 export function sharedEdge(a: Poly, b: Poly): number {

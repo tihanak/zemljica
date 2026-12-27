@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { priceOf } from '../lib/deal';
-import { useT } from '../i18n';
+import { useT, locale } from '../i18n';
 import { landStyle } from '../lib/land';
 import { api, type Conversation, type ConversationSummary } from '../lib/api';
 import { useSession } from '../lib/session';
@@ -10,7 +10,7 @@ import { TopBar } from '../components/TopBar';
 import { Icon } from '../components/Icon';
 import { ConversationMenu, Offers } from '../components/Offers';
 
-const when = (d: string) => new Intl.DateTimeFormat('hr-HR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
+const when = (d: string) => new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
 
 function List() {
   const t = useT();
@@ -26,7 +26,7 @@ function List() {
         {items?.map((c) => (
           <Link key={c.id} to={`/poruke/${c.id}`} className="band" style={landStyle(c.land_type)}>
             <span className="grow">
-              <b>{c.other_name}{c.unread > 0 && <em aria-label={`${c.unread} nepročitano`}>{c.unread}</em>}</b>
+              <b>{c.other_name}{c.unread > 0 && <em aria-label={t('messages.unread', { n: c.unread })}>{c.unread}</em>}</b>
               <span className="ellipsis">{c.last_body}</span>
               <small>{c.private && <><Icon name="shield" size={14} /> {t('chat.private')}, </>}{c.listing_title}{c.price_eur != null && `, ${priceOf(c.price_eur, c, t)}`}{c.ended_at && `, ${t('chat.endedShort')}`}</small>
               {c.reply_due && <small><Icon name="clock" size={15} /> {Date.parse(c.reply_due) < Date.now() ? t('messages.replyLate') : t('messages.replyDue', { time: when(c.reply_due) })}</small>}

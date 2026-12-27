@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MessageKey } from '../i18n/hr';
 import { useKept } from '../lib/kept';
-import { fmtArea, useT } from '../i18n';
+import { fmtArea, useT, locale } from '../i18n';
 import { api, DEMO, type AddressHit, type Ko } from '../lib/api';
 import { LAND_TYPES, landStyle, REALTY_TYPES, type LandType } from '../lib/land';
 import { DealToggle } from '../components/DealFields';
@@ -44,7 +44,7 @@ export function ParcelFinder({ kos, onPick, actionLabel }: { kos: Ko[]; onPick: 
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <div className="field" style={{ flex: 1 }}>
             <label htmlFor="broj">{t('search.broj')}</label>
-            <input id="broj" inputMode="text" placeholder="npr. 769/1" value={broj} onChange={(e) => setBroj(e.target.value)} />
+            <input id="broj" inputMode="text" placeholder={t('search.brojPh')} value={broj} onChange={(e) => setBroj(e.target.value)} />
           </div>
           <button className="btn" type="submit" disabled={!ko}>{t('search.go')}</button>
         </div>
@@ -52,7 +52,7 @@ export function ParcelFinder({ kos, onPick, actionLabel }: { kos: Ko[]; onPick: 
       {hits && hits.length === 0 && <span className="hint">{t('search.none')}</span>}
       {hits && hits.map((h) => (
         <button key={h.id} type="button" className="btn alt between" onClick={() => onPick(h)}>
-          <span>k.č. {h.broj}</span>
+          <span>{t('parcel.no', { broj: h.broj })}</span>
           <span className="muted">{fmtArea(h.area_m2)}</span>
           {actionLabel && <span>{actionLabel}</span>}
         </button>
@@ -115,7 +115,7 @@ function ActiveFilters({ items, onClear }: { items: Active[]; onClear: () => voi
 /** Opis kriterija riječima (oznake ispod polja), da se vidi što je pretraga razumjela. */
 function useIntentChips() {
   const t = useT();
-  const n = (v: number) => v.toLocaleString('hr-HR', { maximumFractionDigits: 0 });
+  const n = (v: number) => v.toLocaleString(locale(), { maximumFractionDigits: 0 });
   const range = (lo?: number, hi?: number) => (lo != null && hi != null ? `${n(lo)}–${n(hi)} m²` : lo != null ? t('smart.minArea', { n: n(lo) }) : hi != null ? t('smart.maxArea', { n: n(hi) }) : null);
   /** `without` je isti opis bez tog kriterija. */
   return (i: Intent): { key: string; label: string; without: Intent }[] => {
@@ -343,7 +343,7 @@ function FilterFinder({ kos, near, view, area, deal, onDeal, onPick, onShow, onD
   const rent = deal === 'najam';
   const active: Active[] = [
     ...(rent ? [{ key: 'deal', label: t('deal.search.najam'), next: () => drop({ deal: 'prodaja' }) }] : []),
-    ...(scope !== 'near' ? [{ key: 'scope', label: scope === 'ko' ? `K.O. ${koName(kos.find((k) => k.id === ko))}` : t(`filters.scope.${scope}`), next: () => { if (scope === 'area') onClearArea(); drop({ scope: 'near' }); } }] : []),
+    ...(scope !== 'near' ? [{ key: 'scope', label: scope === 'ko' ? t('parcel.ko', { ko: koName(kos.find((k) => k.id === ko)) }) : t(`filters.scope.${scope}`), next: () => { if (scope === 'area') onClearArea(); drop({ scope: 'near' }); } }] : []),
     ...types.map((k) => ({ key: k, label: t(`land.${k}`), next: () => drop({ types: types.filter((y) => y !== k) }) })),
     ...NUMERIC.filter(([k]) => num(f[k] ?? '') != null).map(([k, label]) => ({ key: k, label: `${t(rent && k === 'maxPrice' ? 'filters.maxRent' : label)}: ${f[k]}`, next: off(k) })),
     ...(f.axis ? [{ key: 'axis', label: `${t('filters.axis')}: ${t(`filters.axis.${f.axis}` as MessageKey)}`, next: off('axis') }] : []),

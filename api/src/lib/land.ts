@@ -18,8 +18,9 @@ export type Deal = z.infer<typeof Deal>;
 /** Najniža dopuštena cijena: godišnji zakup male čestice može biti i nekoliko eura. */
 export const MIN_PRICE: Record<Deal, number> = { prodaja: 100, najam: 1 };
 /** Cijena za obavijesti i dijeljenje: najam je mjesečan, a zakup zemljišta godišnji. */
-export const priceText = (n: number, deal: string, type: string) =>
-  `${new Intl.NumberFormat('hr-HR').format(n)} €${deal === 'najam' ? (LAND.has(type) ? ' godišnje' : ' mjesečno') : ''}`;
+export const priceText = (n: number, deal: string, type: string, en = false) => en
+  ? `€${new Intl.NumberFormat('en-GB').format(n)}${deal === 'najam' ? (LAND.has(type) ? ' per year' : ' per month') : ''}`
+  : `${new Intl.NumberFormat('hr-HR').format(n)} €${deal === 'najam' ? (LAND.has(type) ? ' godišnje' : ' mjesečno') : ''}`;
 /** Uvjeti najma. Polja su dogovor vlasnika i najmoprimca, pa nijedno nije obavezno. */
 export const Rent = z.object({
   deposit_eur: z.number().int().min(0).max(10_000_000),

@@ -50,14 +50,15 @@ const LAND: [RegExp, LandType][] = [
   [/\boranic\w*|\bnjiv\w*|\barable/, 'oranica'], [/\blivad\w*|\bpasnjak\w*|\bmeadow/, 'livada'], [/\bsum\w*\b|\bforest|\bwood/, 'suma'],
   [/\bvinograd\w*|\bvineyard/, 'vinograd'], [/\bvocnjak\w*|\borchard/, 'vocnjak'], [/\bmaslinik\w*|\bmaslin\w*|\bolive/, 'maslinik'],
   [/\b(star\w*|kamen\w*) kuc[aueio]\b|\b(stone|old) house/, 'stara'],
-  [/\bkuc[aueomi]\b|\bkucom\b|\bhouse\b/, 'kuca'],
-  [/\bstan(a|u|om|ovi|ova|ove|ovima)?\b|\bapartman\w*|\bgarsonijer\w*|\bflats?\b|\bapartments?\b/, 'stan'],
+  [/\bkuc[aueomi]\b|\bkucom\b|\bhouses?\b|\bvillas?\b/, 'kuca'],
+  [/\bstan(a|u|om|ovi|ova|ove|ovima)?\b|\bapartman\w*|\bgarsonijer\w*|\bflats\b|\bflat\b(?!\s+(?:land|plot|parcel|ground|terrain|field|meadow))|\bapartments?\b|\bstudios?\b/, 'stan'],
   [/\bvikendic\w*|\bcottage|\bholiday home/, 'vikendica'], [/\bimanj\w*|\bgospodarstv\w*|\bfarm\b|\bhomestead/, 'imanje'],
   [/\bposlovn\w*|\blokal\w*|\bured\w*|\bordinacij\w*|\boffice|\bcommercial/, 'poslovni'], [/\bhal[aeiu]\b|\bskladist\w*|\bwarehouse/, 'hala'],
   [/\bhotel\w*|\bhostel\w*|\bpansion\w*|\bkamp\w*|\bturistick\w* objek\w*/, 'turizam'], [/\b(cijel\w*|stamben\w*|poslovn\w*) zgrad\w*|\bwhole building/, 'zgrada'],
   [/\bgaraz\w*|\bparkirn\w*|\bparking\w*|\bgarage/, 'garaza'],
 ];
-const ROOMS: [RegExp, number][] = [[/\bjednosob\w*/, 1], [/\bdvosob\w*/, 2], [/\btrosob\w*/, 3], [/\bcetverosob\w*/, 4]];
+const ROOMS: [RegExp, number][] = [[/\bjednosob\w*/, 1], [/\bdvosob\w*/, 2], [/\btrosob\w*/, 3], [/\bcetverosob\w*/, 4],
+  [/\bone[- ](bed)?room/, 1], [/\btwo[- ](bed)?room/, 2], [/\bthree[- ](bed)?room/, 3], [/\bfour[- ](bed)?room/, 4]];
 const AMENITY: [RegExp, PoiKind, number][] = [
   [/\bskol\w*|\bschool/, 'school', 2], [/\bvrtic\w*|\bkindergarten/, 'kindergarten', 2], [/\btrgovin\w*|\bduca?n\w*|\bshop\b|\bsupermarket/, 'shop', 2],
   [/\bljekarn\w*|\bpharmacy/, 'pharmacy', 3], [/\bbolnic\w*|\bhospital/, 'hospital', 15], [/\bautocest\w*|\bmotorway|\bhighway/, 'junction', 10],
@@ -87,7 +88,8 @@ function findPlace(text: string, places: Place[]): { place: Place; at: number } 
 }
 
 export function parseIntent(raw: string, places: Place[]): Intent {
-  const t = ' ' + fold(raw) + ' ';
+  // "€400" i "EUR 400" → "400 €", kako pišu strani kupci
+  const t = ' ' + fold(raw).replace(/(\d\s*(?:k\s*)?)?(?:€|\beur)\s*(\d[\d.,]*\d|\d)(\s?k\b)?/g, (all, before, n, k = '') => (before ? all : `${n}${k} €`)) + ' ';
   const out: Intent = {};
   if (/\b(najam\w*|najmu|najmom|najmoprim\w*|iznajm\w*|unajm\w*|podstan\w*|zakup\w*|for rent|to rent|to let|rental\w*|renting|lease)\b/.test(t)) out.deal = 'najam';
   else if (/\b(kupnj\w*|kupujem|kupiti|kupim|prodaj\w*|for sale|to buy|buying)\b/.test(t)) out.deal = 'prodaja';
@@ -108,7 +110,7 @@ export function parseIntent(raw: string, places: Place[]): Intent {
     }
   }
   // cijena
-  const money = t.match(new RegExp(String.raw`(?:do|ispod|max\w*|najvise|budzet\w*|under|up to|below|budget)?\s*${N}\s*${MONEY_UNIT}`))
+  const money = t.match(new RegExp(String.raw`(?:do|ispod|max\w*|najvise|budzet\w*|under|up to|below|less than|budget)?\s*${N}\s*${MONEY_UNIT}`))
     ?? t.match(new RegExp(String.raw`(?:budzet\w*|budget|cijena do|do)\s*${N}\s*(?:${MONEY_UNIT})?(?!\s*(?:m2|ha|km|min))`));
   if (money && !(range && money.index === range.index)) out.maxPrice = num(money[1], money[2]);
 
@@ -120,11 +122,11 @@ export function parseIntent(raw: string, places: Place[]): Intent {
     // stan od 60 m²: misli se na površinu stana, a ne čestice
     if (out.landTypes.every(isUnit)) { out.minLiving = out.minArea; out.maxLiving = out.maxArea; delete out.minArea; delete out.maxArea; }
   }
-  const rooms = t.match(/\b(\d+)\s*(?:\+\s*)?(?:sob[aeiu]?\b|sobn\w*|-sobn\w*|bedrooms?|rooms?)/), word = ROOMS.find(([re]) => re.test(t));
+  const rooms = t.match(/\b(\d+)[\s-]*(?:\+\s*)?(?:sob[aeiu]?\b|sobn\w*|-sobn\w*|bedrooms?|rooms?)/), word = ROOMS.find(([re]) => re.test(t));
   if (rooms) out.minRooms = Number(rooms[1]); else if (word) out.minRooms = word[1];
   if (/\b(neizgraden\w*|prazn\w*|bez (kuce|objekt\w*|zgrad\w*|gradevin\w*)|vacant|empty|unbuilt)\b/.test(t)) out.built = 'empty';
   else if (/\b(s|sa|with)( (postojec\w*|star\w*|mal\w*|kamen\w*|an?|old|existing))? (kucom|objektom|zgradom|vikendicom|house|building|cottage)\b|\brusevin\w*|\bruin/.test(t)) out.built = 'has';
-  if (/\b(ravn\w*|bez nagiba|flat|level)\b/.test(t)) out.maxSlope = 3;
+  if (/\b(ravn\w*|bez nagiba|level|flat (?:land|plot|parcel|ground|terrain|field|meadow))\b/.test(t)) out.maxSlope = 3;
   else if (/\b(blag\w* (nagib|padin)\w*|gentle|slight slope)\b/.test(t)) out.maxSlope = 8;
   for (const [re, a] of ASPECT) if (re.test(t)) { out.aspect = a; break; }
   for (const [re, kind, km] of AMENITY) {

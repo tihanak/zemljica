@@ -135,6 +135,13 @@ describe('najam i zakup', () => {
     const page = (await call('GET', `/o/${l.id}`)).body as string;
     expect(page).toContain('200 € godišnje');
     expect(page).toContain('daje u zakup izravno');
+    // strani kupac dobiva istu stranicu na engleskom, s imenom engleske verzije
+    const en = (await call('GET', `/o/${rent}?lang=en`)).body as string;
+    expect(en).toContain('<html lang="en">');
+    expect(en).toContain('Kinland');
+    expect(en).toContain('€500 per month');
+    expect(en).toContain('&amp;lang=en');
+    expect(en).not.toMatch(/mjesečno|Otvori|zemljica/);
     expect((await call('GET', `/o/${rent}`)).body).toContain('500 € mjesečno');
   });
 });

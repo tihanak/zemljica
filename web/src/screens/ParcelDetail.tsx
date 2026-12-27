@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { fmtArea, fmtDate, plural, useContactLabel, useT } from '../i18n';
+import { fmtArea, fmtDate, isEnglish, landUseName, plural, quoted, useContactLabel, useT } from '../i18n';
 import { api, photoUrl, type Parcel } from '../lib/api';
 import { isLand, isUnit, landStyle, perimeter, plan, sidesOf, walkMinutes } from '../lib/land';
 import { useSession } from '../lib/session';
 import { ago, shareListing } from '../lib/share';
+import { LangSwitch } from '../components/LangSwitch';
 import { Courts } from '../components/Courts';
 import { Gallery } from '../components/Gallery';
 import { Icon } from '../components/Icon';
@@ -56,6 +57,7 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
       <div className="ad-tools">
         <button className="sq" aria-label={t('common.back')} onClick={onClose}><Icon name="back" /></button>
         <span>
+          <LangSwitch className="sq" />
           <button className="sq" aria-label={t('parcel.share')} onClick={() => shareListing(l, brojevi, titleCase(p.ko_name), t)}><Icon name="share" /></button>
           <button className={'sq' + (fav.saved ? ' on' : '')} aria-pressed={fav.saved} aria-label={fav.saved ? t('parcel.following') : t('parcel.follow')} onClick={fav.toggle}><Icon name="bookmark" /></button>
         </span>
@@ -64,7 +66,7 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
         {photos.length ? <Gallery urls={photos} alt={l.title} height={320} /> : <div className="ad-shape"><LandShape geometry={(unit && l.building) || l.geometry} type={l.land_type} height={250} /></div>}
         <div className="ad-field">
           <div className="col">
-            <h1>{l.owner_quote ? `„${l.owner_quote}”` : l.title}</h1>
+            <h1>{l.owner_quote ? quoted(l.owner_quote) : l.title}</h1>
             <p>{t('parcel.verified', { name: l.owner_name })}</p>
           </div>
         </div>
@@ -82,13 +84,14 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
             <p><b>{t(`land.${l.land_type}`)}</b>{t(land ? 'parcel.kind' : 'parcel.kindRealty')}</p>
             <p><b>{brojevi}</b>{t('parcel.number', { ko: titleCase(p.ko_name) })}</p>
             {per && <p><b>{isRent(l) ? unitPrice(l.price_eur / per, l, t) : priceOf(Math.max(1, Math.round(l.price_eur / per)), l, t)}</b>{t(isRent(l) && land ? 'parcel.perHa' : land || !l.property.living_m2 ? 'parcel.perM2' : 'parcel.perM2living')}</p>}
-            <p><b>{p.buildings.length ? [...new Set(p.buildings.map(titleCase))].join(', ') : p.land_use.map((u) => titleCase(u.name)).join(', ') || '—'}</b>{p.buildings.length ? t('parcel.onIt') : t('parcel.cadastreUse')}</p>
+            <p><b>{p.buildings.length ? [...new Set(p.buildings.map(landUseName))].join(', ') : p.land_use.map((u) => landUseName(u.name)).join(', ') || '—'}</b>{p.buildings.length ? t('parcel.onIt') : t('parcel.cadastreUse')}</p>
           </section>
           <ComparablePrices parcelId={p.id} listingId={l.id} />
           {(l.owner_quote || l.description) && (
             <section>
               {l.owner_quote && <h2>{l.title}</h2>}
               {l.description && <p className="desc">{l.description}</p>}
+              {isEnglish() && <p className="hint">{t('parcel.ownWords')}</p>}
             </section>
           )}
           <StoryTimeline story={l.story} ownerFirst={first} />

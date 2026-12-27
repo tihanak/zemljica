@@ -21,11 +21,10 @@ export function priceOf(n: number, x: Offered, t: T, long = false) {
   if (!isRent(x)) return fmtEur(n);
   return t(yearly(x) ? (long ? 'rent.yearLong' : 'rent.year') : long ? 'rent.monthLong' : 'rent.month', { price: fmtEur(n) });
 }
-const digits = (v: number, max: number) => v.toLocaleString('hr-HR', { maximumFractionDigits: v < 10 ? max : 0 });
 /** Cijena po kvadratu, a godišnji zakup zemljišta po hektaru (po kvadratu bi bio nekoliko centi). */
 export function unitPrice(perM2: number, x: Offered, t: T) {
-  if (!isRent(x)) return `${digits(perM2, 2)} €/m²`;
-  return yearly(x) ? t('rent.year', { price: `${digits(perM2 * 10_000, 0)} €/ha` }) : t('rent.month', { price: `${digits(perM2, 2)} €/m²` });
+  if (!isRent(x)) return `${fmtEur(perM2, perM2 < 10 ? 2 : 0)}/m²`;
+  return yearly(x) ? t('rent.year', { price: `${fmtEur(perM2 * 10_000)}/ha` }) : t('rent.month', { price: `${fmtEur(perM2, perM2 < 10 ? 2 : 0)}/m²` });
 }
 
 /** Ključ teksta za ponudu: prodaja, najam nekretnine ili zakup zemljišta. */

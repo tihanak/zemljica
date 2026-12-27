@@ -1,3 +1,4 @@
+import type { Lang } from './i18n/locale';
 const HOME = { color: '#D4342C', text: '#FFFFFF', mark: '#D4342C' } as const;
 const WORK = { color: '#2B5FA8', text: '#FFFFFF', mark: '#2B5FA8' } as const;
 
@@ -10,8 +11,9 @@ const WORK = { color: '#2B5FA8', text: '#FFFFFF', mark: '#2B5FA8' } as const;
  */
 export const brand = {
   name: 'zemljica',
-  byline: 'by Landkin',
   slogan: 'Stavi šapu na svoju zemljicu',
+  /** Engleska verzija ima svoje ime i slogan; natpisi su u public/logo/*-en.svg. */
+  english: { name: 'Kinland', slogan: 'Get your paws on your own land' },
   tagline: 'Zemljice na prodaju izravno od provjerenih vlasnika',
   colors: {
     ink: '#12222E',    // tekst, glavni gumb, obrub odabrane čestice
@@ -57,5 +59,11 @@ export function applyBrand() {
   for (const [k, v] of Object.entries(brand.colors)) r.setProperty(`--${k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase())}`, v);
   r.setProperty('--font-sans', brand.fonts.sans);
   r.setProperty('--font-display', brand.fonts.display);
-  document.title = `${brand.name} ${brand.byline}`;
+}
+
+/** Ime i slogan na jeziku aplikacije. */
+export const nameIn = (lang: Lang) => (lang === 'en' ? brand.english : brand);
+export function applyLang(lang: Lang) {
+  document.documentElement.lang = lang;
+  document.title = nameIn(lang).name;
 }

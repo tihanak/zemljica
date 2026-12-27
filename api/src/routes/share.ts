@@ -26,6 +26,20 @@ function shapePath(geom: any): string {
   return 'M' + pts.map(([x, y]) => `${Math.round((x - minX) * k + ox)},${Math.round((y - minY) * k + oy)}`).join('L') + 'Z';
 }
 
+/** Tekstovi stranice. Engleska verzija (?lang=en) ima svoje ime i natpis, kao i aplikacija. */
+const TEXT = {
+  hr: {
+    name: 'zemljica', slogan: 'Stavi šapu na svoju zemljicu', art: '', gone: 'Ovaj oglas više nije aktivan.', parcel: 'k.č.', shape: 'Oblik čestice', own: '',
+    prodaja: 'prodaje', najam: 'iznajmljuje', zakup: 'daje u zakup', direct: 'izravno, provjereno vlasništvo. Bez agencije i bez provizije.',
+    open: 'Otvori na karti i javi se vlasniku', source: 'Sadrži podatke Državne geodetske uprave.', other: 'EN', otherLabel: 'Switch to English',
+  },
+  en: {
+    name: 'Kinland', slogan: 'Get your paws on your own land', art: '-en', gone: 'This listing is no longer active.', parcel: 'parcel', shape: 'Parcel outline', own: 'The title and quote are the owner’s own words and are not translated.',
+    prodaja: 'is selling', najam: 'is renting it out', zakup: 'is leasing it out', direct: 'directly, ownership verified. No agency, no commission.',
+    open: 'Open on the map and message the owner', source: 'Contains data of the State Geodetic Administration.', other: 'HR', otherLabel: 'Prebaci na hrvatski',
+  },
+};
+
 /**
  * 8. Dijeljenje oglasa: /o/:id je samostalna stranica (bez aplikacije i prijave) s oblikom čestice,
  * naslovnom fotografijom i oznakama za lijep pregled u WhatsAppu i na Facebooku.
@@ -33,6 +47,7 @@ function shapePath(geom: any): string {
 export async function shareRoutes(app: FastifyInstance) {
   app.get('/o/:id', async (req, reply) => {
     const { id } = z.object({ id: z.string().uuid() }).safeParse(req.params).data ?? { id: '' };
+    const en = (req.query as { lang?: string }).lang === 'en', t = TEXT[en ? 'en' : 'hr'];
     const l = id ? await one(
       `SELECT l.id, l.title, l.deal, l.price_eur, l.owner_quote, l.land_type, l.property, u.display_name,
               (SELECT ST_AsGeoJSON(ST_Union(p.geom), 6)::json FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id) AS geometry,
@@ -43,38 +58,38 @@ export async function shareRoutes(app: FastifyInstance) {
               (SELECT ph.id FROM listing_photo ph WHERE ph.listing_id = l.id ORDER BY ph.pos, ph.created_at LIMIT 1) AS photo
        FROM live_listing l JOIN app_user u ON u.id = l.owner_id WHERE l.id = $1`, [id]) : null;
     reply.type('text/html; charset=utf-8');
-    if (!l) return reply.status(404).send('<!DOCTYPE html><meta charset="utf-8"><title>zemljica</title><p style="font-family:sans-serif;padding:24px">Ovaj oglas više nije aktivan.</p>');
-    const price = priceText(l.price_eur, l.deal, l.land_type), offers = l.deal !== 'najam' ? 'prodaje' : isLand(l.land_type) ? 'daje u zakup' : 'iznajmljuje';
+    if (!l) return reply.status(404).send(`<!DOCTYPE html><html lang="${en ? 'en' : 'hr'}"><meta charset="utf-8"><title>${t.name}</title><p style="font-family:sans-serif;padding:24px">${t.gone}</p></html>`);
+    const price = priceText(l.price_eur, l.deal, l.land_type, en), offers = l.deal !== 'najam' ? t.prodaja : isLand(l.land_type) ? t.zakup : t.najam;
     const land = LAND[l.land_type] ?? LAND.livada;
     // kod stana ili prostora kupca zanima njegova površina, a ne površina čestice
     const m2 = isUnit(l.land_type) ? Number(l.property?.living_m2 ?? 0) : Number(l.area);
-    const area = m2 ? `${new Intl.NumberFormat('hr-HR').format(Math.round(m2))} m²` : '';
+    const area = m2 ? `${new Intl.NumberFormat(en ? 'en-GB' : 'hr-HR').format(Math.round(m2))} m²` : '';
     const origin = `${req.protocol}://${req.headers.host}`;
     const img = l.photo ? `${origin}/api/listings/${l.id}/photos/${l.photo}` : '';
-    const desc = `${l.owner_quote ? `„${l.owner_quote}” ` : ''}k.č. ${l.brojevi}, ${l.ko}${area && ` · ${area}`} · ${price}`;
-    return reply.send(`<!DOCTYPE html><html lang="hr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(l.title)} · zemljica</title>
+    const desc = `${l.owner_quote ? `${en ? '“' : '„'}${l.owner_quote}” ` : ''}${t.parcel} ${l.brojevi}, ${l.ko}${area && ` · ${area}`} · ${price}`;
+    return reply.send(`<!DOCTYPE html><html lang="${en ? 'en' : 'hr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(l.title)} · ${t.name}</title>
 <meta property="og:title" content="${esc(l.title)} · ${esc(price)}"><meta property="og:description" content="${esc(desc)}">
-<meta property="og:type" content="website"><meta property="og:url" content="${esc(origin + '/o/' + l.id)}">${img ? `<meta property="og:image" content="${esc(img)}">` : ''}
+<meta property="og:type" content="website"><meta property="og:url" content="${esc(origin + '/o/' + l.id + (en ? '?lang=en' : ''))}">${img ? `<meta property="og:image" content="${esc(img)}">` : ''}
 <style>@font-face{font-family:"Sofia Sans";font-weight:1 1000;src:url(/fonts/sofia-sans-latin-ext.woff2);unicode-range:U+0100-02BA,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C4}
 @font-face{font-family:"Sofia Sans";font-weight:1 1000;src:url(/fonts/sofia-sans-latin.woff2);unicode-range:U+0000-00FF,U+2000-206F,U+20AC,U+2212}
 @font-face{font-family:"Sofia Sans Extra Condensed";font-weight:1 1000;src:url(/fonts/sofia-sans-extra-condensed-latin-ext.woff2);unicode-range:U+0100-02BA,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C4}
 @font-face{font-family:"Sofia Sans Extra Condensed";font-weight:1 1000;src:url(/fonts/sofia-sans-extra-condensed-latin.woff2);unicode-range:U+0000-00FF,U+2000-206F,U+20AC,U+2212}
 *{box-sizing:border-box}body{margin:0;font:400 16px/1.4 "Sofia Sans",system-ui,sans-serif;background:${land[0]};color:${land[1]}}
-header{background:#17384F;padding:14px 20px;display:flex;align-items:center;gap:10px}header span{display:grid;gap:6px}header img{display:block;width:auto;max-width:100%}.q,.p,h1{font-family:"Sofia Sans Extra Condensed","Arial Narrow",sans-serif;font-weight:800}
+header{background:#17384F;padding:14px 20px;display:flex;align-items:center;gap:10px}header span{display:grid;gap:6px;flex:1;min-width:0}header a{flex:none;border:1.5px solid #CDD5D9;border-radius:4px;color:#F1E9D8;font-weight:700;text-decoration:none;padding:12px}header img{flex:none;display:block;width:auto;max-width:100%}.q,.p,h1{font-family:"Sofia Sans Extra Condensed","Arial Narrow",sans-serif;font-weight:800}
 main{max-width:560px;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:16px}img{width:100%;display:block}svg{width:100%;max-width:300px;align-self:center}
 .q{font-size:44px;line-height:.94;margin:0;text-wrap:balance}.p{font-size:64px;line-height:.86}h1{font-size:26px;line-height:1;margin:0}
 a.b{display:block;text-align:center;background:#12222E;color:#fff;font-weight:700;text-decoration:none;padding:17px;border-radius:4px;font-size:18px}small.s{font-size:14px}</style></head>
-<body><header><img src="/logo/znak.svg" alt="" width="46" height="50"><span><img src="/logo/natpis.svg" alt="zemljica by Landkin" height="30"><img src="/logo/slogan.svg" alt="Stavi šapu na svoju zemljicu" height="25"></span></header><main>
+<body><header><img src="/logo/znak.svg" alt="" width="46" height="50"><span><img src="/logo/natpis${t.art}.svg" alt="${t.name}" height="30"><img src="/logo/slogan${t.art}.svg" alt="${t.slogan}" height="25"></span><a href="/o/${esc(l.id)}?lang=${en ? 'hr' : 'en'}" lang="${en ? 'hr' : 'en'}" aria-label="${t.otherLabel}">${t.other}</a></header><main>
 ${img ? `<img src="${esc(img)}" alt="">` : ''}
-${l.owner_quote ? `<p class="q">„${esc(l.owner_quote)}”</p>` : ''}
+${l.owner_quote ? `<p class="q">${en ? '“' : '„'}${esc(l.owner_quote)}”</p>` : ''}
 <div class="p">${esc(price)}</div>
 <h1>${esc(l.title)}</h1>
-<div>k.č. ${esc(l.brojevi)}, K.O. ${esc(l.ko)}${area && `, ${esc(area)}`}</div>
-<svg viewBox="0 0 1000 1000" role="img" aria-label="Oblik čestice"><path d="${shapePath(l.geometry)}" fill="#fff" stroke="#12222E" stroke-width="14" stroke-linejoin="round"/></svg>
-<small class="s">${esc(publicName(l.display_name))} ${offers} izravno, provjereno vlasništvo. Bez agencije i bez provizije.</small>
-<a class="b" href="/?cestica=${esc(l.parcel_id)}&amp;oglas=${esc(l.id)}">Otvori na karti i javi se vlasniku</a>
-<small class="s">Sadrži podatke Državne geodetske uprave.</small>
+<div>${t.parcel} ${esc(l.brojevi)}, K.O. ${esc(l.ko)}${area && `, ${esc(area)}`}</div>
+<svg viewBox="0 0 1000 1000" role="img" aria-label="${t.shape}"><path d="${shapePath(l.geometry)}" fill="#fff" stroke="#12222E" stroke-width="14" stroke-linejoin="round"/></svg>
+<small class="s">${esc(publicName(l.display_name))} ${offers} ${t.direct}${t.own && ` ${t.own}`}</small>
+<a class="b" href="/?cestica=${esc(l.parcel_id)}&amp;oglas=${esc(l.id)}${en ? '&amp;lang=en' : ''}">${t.open}</a>
+<small class="s">${t.source}</small>
 </main></body></html>`);
   });
 }

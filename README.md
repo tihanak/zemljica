@@ -1,4 +1,6 @@
-# zemljica by Landkin
+# zemljica
+
+Na engleskom se aplikacija zove **Kinland** (isti znak, svoj natpis i slogan). Jezik se mijenja jednim dodirom u zaglavlju, na uvodu, u profilu ili poveznicom s `?lang=en`. Hrvatski su tekstovi u `web/src/i18n/hr.ts`, a engleski u `en.ts`; provjera tipova ne prolazi ako prijevod nedostaje. Greške i obavijesti poslužitelja prevodi `web/src/i18n/server.ts`, a nazive iz katastra `landUse.ts`. Ono što vlasnik sam napiše ostaje na jeziku na kojem je napisano.
 
 Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš česticu, vidiš je li na prodaju i pišeš izravno provjerenom vlasniku. Bez agencija i bez provizije. **Osnovni oglas je besplatan zauvijek**; dodatne mogućnosti (isticanje, više fotografija, izvještaj o čestici) bit će neobavezni plaćeni dodaci.
 

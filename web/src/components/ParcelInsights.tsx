@@ -4,7 +4,7 @@
 import { MiniMap } from './MiniMap';
 import { DemoNote } from './DemoNote';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { fmtArea, useT } from '../i18n';
+import { fmtArea, useT, landUseName, locale } from '../i18n';
 import { api, type Parcel } from '../lib/api';
 import { bbox, type Poly } from '../lib/geo';
 import { htrsFrame, toHtrs } from '../lib/htrs';
@@ -28,8 +28,8 @@ export interface FoundParcel {
 
 const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 export const aspectKey = (deg: number) => DIRS[Math.round(deg / 45) % 8];
-const time = (d: Date | null) => (d ? d.toLocaleTimeString('hr-HR', { hour: '2-digit', minute: '2-digit' }) : '–');
-const km = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toLocaleString('hr-HR', { maximumFractionDigits: 1 })} km`);
+const time = (d: Date | null) => (d ? d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : '–');
+const km = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })} km`);
 
 function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const t = useT();
@@ -57,7 +57,7 @@ export function TerrainSun({ parcel: p, onClose }: { parcel: Parcel; onClose: ()
         {terrain === undefined && <p>{t('common.loading')}</p>}
         {terrain === null && <p className="hint">{t('terrain.none')}</p>}
         {terrain && <>
-          <p className="big-fact"><b>{word(terrain.slope_pct)}</b>, {t('terrain.slope', { n: terrain.slope_pct.toLocaleString('hr-HR') })}</p>
+          <p className="big-fact"><b>{word(terrain.slope_pct)}</b>, {t('terrain.slope', { n: terrain.slope_pct.toLocaleString(locale()) })}</p>
           <p>{terrain.aspect_deg == null ? t('terrain.noAspect') : t('terrain.aspect', { dir: t(`dir.${aspectKey(terrain.aspect_deg)}`) })}</p>
           <p>{terrain.elev_min === terrain.elev_max ? t('terrain.height', { n: terrain.elev_min }) : t('terrain.heights', { a: terrain.elev_min, b: terrain.elev_max })}</p>
           <span className="hint">{t('terrain.source')}</span>
@@ -69,7 +69,7 @@ export function TerrainSun({ parcel: p, onClose }: { parcel: Parcel; onClose: ()
           {year.map((h, i) => <rect key={i} x={i * 10} y={60 - (h / 16) * 60} width={8} height={(h / 16) * 60} rx={1} className={Math.abs(i - (day - 1) / 15.2) < 0.6 ? 'on' : ''} />)}
         </svg>
         <input type="range" min={1} max={365} value={day} aria-label={t('sun.day')} onChange={(e) => setDay(Number(e.target.value))} />
-        <div className="row between"><small>{t('sun.jan')}</small><b>{dateOfDay(day).toLocaleDateString('hr-HR', { day: 'numeric', month: 'long' })}</b><small>{t('sun.dec')}</small></div>
+        <div className="row between"><small>{t('sun.jan')}</small><b>{dateOfDay(day).toLocaleDateString(locale(), { day: 'numeric', month: 'long' })}</b><small>{t('sun.dec')}</small></div>
         <p>{t('sun.times', { rise: time(sun.sunrise), set: time(sun.sunset), alt: Math.round(sun.noonAltitude) })}</p>
         <span className="hint">{t('sun.note')}</span>
       </section>
@@ -168,9 +168,9 @@ export function FoundList({ items, onOpen }: { items: FoundParcel[]; onOpen: (id
     <div className="lines found">
       {items.map((x) => (
         <button key={x.id} className="row between" onClick={() => onOpen(x.id, x.listing?.id)}>
-          <span className="grow"><b>{x.listing ? x.listing.title : `k.č. ${x.broj}`}</b>
-            <small>{[propertyLine(x.listing?.property, t) || fmtArea(x.area_m2), (REALTY_TYPES as string[]).includes(x.land_type) && x.listing ? t(`land.${x.land_type}` as MessageKey) : x.use && x.use.charAt(0) + x.use.slice(1).toLowerCase(), `K.O. ${x.ko_name.charAt(0)}${x.ko_name.slice(1).toLowerCase()}`,
-              x.slope_pct != null && t('terrain.slopeShort', { n: x.slope_pct.toLocaleString('hr-HR') }), x.minutes != null && t('find.minutes', { n: x.minutes }),
+          <span className="grow"><b>{x.listing ? x.listing.title : t('parcel.no', { broj: x.broj })}</b>
+            <small>{[propertyLine(x.listing?.property, t) || fmtArea(x.area_m2), (REALTY_TYPES as string[]).includes(x.land_type) && x.listing ? t(`land.${x.land_type}` as MessageKey) : x.use && landUseName(x.use), t('parcel.ko', { ko: x.ko_name.charAt(0) + x.ko_name.slice(1).toLowerCase() }),
+              x.slope_pct != null && t('terrain.slopeShort', { n: x.slope_pct.toLocaleString(locale()) }), x.minutes != null && t('find.minutes', { n: x.minutes }),
               x.distance_m != null && km(x.distance_m), !!x.listing?.more && t('units.more', { n: x.listing.more })].filter(Boolean).join(' · ')}</small></span>
           {x.score != null ? <b>{x.score} %</b> : x.listing ? <b>{priceOf(x.listing.price_eur, { deal: x.listing.deal, land_type: x.land_type }, t)}</b> : null}
         </button>
@@ -233,7 +233,7 @@ export function FieldMeasure({ parcel: p, geometry, onClose }: { parcel: Parcel;
     if (DEMO) { setFrom({ ll: [p.lng + 0.0004, p.lat - 0.0002], acc: 8 }); return; }
     navigator.geolocation?.getCurrentPosition((pos) => setFrom({ ll: [pos.coords.longitude, pos.coords.latitude], acc: pos.coords.accuracy }), () => setGpsError(true), { enableHighAccuracy: true, timeout: 15000 });
   };
-  const m = (d: number) => `≈ ${d.toLocaleString('hr-HR', { maximumFractionDigits: d < 10 ? 1 : 0 })} m`;
+  const m = (d: number) => `≈ ${d.toLocaleString(locale(), { maximumFractionDigits: d < 10 ? 1 : 0 })} m`;
   return (
     <Panel title={t('field.title')} onClose={onClose}>
       <p className="hint">{t('field.tap')}</p>

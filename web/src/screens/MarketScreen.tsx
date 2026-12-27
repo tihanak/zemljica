@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { fmtArea, fmtEur, useT } from '../i18n';
+import { fmtArea, fmtEur, quoted, useT } from '../i18n';
 import { api, type BuyerRequest, type Ko, type MyLand, type PrivateInquiry, type RequestMatches } from '../lib/api';
 import { landStyle, LAND_TYPES, REALTY_TYPES, type LandType } from '../lib/land';
 import { toast } from '../lib/toast';
@@ -55,9 +55,9 @@ function MyLandTab() {
       {pending.length > 0 && <h2>{t('market.inquiries', { n: pending.length })}</h2>}
       {pending.map((i) => (
         <div key={i.id} className="card">
-          <b>k.č. {i.broj}, K.O. {titleCase(i.ko_name)}</b>
+          <b>{t('parcel.no', { broj: i.broj })}, {t('parcel.ko', { ko: titleCase(i.ko_name) })}</b>
           <span>{t('market.inquiryFrom', { name: i.buyer_name })}{(i.budget_from || i.budget_to) ? `, ${t('market.budget')} ${range(i.budget_from, i.budget_to, fmtEur)}` : ''}</span>
-          {i.note && <p className="say">„{i.note}”</p>}
+          {i.note && <p className="say">{quoted(i.note)}</p>}
           <div className="row pair">
             <button className="btn" onClick={() => answer(i, 'accept')}>{t('market.accept')}</button>
             <button className="btn alt" onClick={() => answer(i, 'decline')}>{t('market.decline')}</button>
@@ -70,8 +70,8 @@ function MyLandTab() {
         {land?.map((l) => (
           <Link key={l.id} to={`/?cestica=${l.parcel_id}`}>
             <Icon name={l.mode === 'public' ? 'bell' : l.mode === 'private' ? 'shield' : 'search'} />
-            <span className="grow"><b>k.č. {l.broj}, {fmtArea(l.area_m2)}</b>
-              <small>{t(`land.mode.${l.mode}`)}, K.O. {titleCase(l.ko_name)}</small>
+            <span className="grow"><b>{t('parcel.no', { broj: l.broj })}, {fmtArea(l.area_m2)}</b>
+              <small>{t(`land.mode.${l.mode}`)}, {t('parcel.ko', { ko: titleCase(l.ko_name) })}</small>
               <small>{l.demand ? t('land.demandRange', { range: l.demand }) : t('land.demandFew')}{l.interested > 0 && `, ${t('land.interested', { n: l.interested })}`}{l.pending > 0 && `, ${t('market.pending', { n: l.pending })}`}</small></span>
           </Link>
         ))}
@@ -98,7 +98,7 @@ function RequestsTab({ startNew }: { startNew: boolean }) {
       {items?.map((r) => (
         <div key={r.id} className="card">
           <div className="row between"><b>{r.name}</b>{r.paused && <span className="hint">{t('market.paused')}</span>}</div>
-          <span className="hint">{[r.area ? t('map.area') : r.ko_name && `K.O. ${titleCase(r.ko_name)}`, r.land_type && t(`land.${r.land_type}`), range(r.min_area_m2, r.max_area_m2, fmtArea), r.budget_eur && `${t('market.budget')} ${fmtEur(r.budget_eur)}`].filter(Boolean).join(', ')}</span>
+          <span className="hint">{[r.area ? t('map.area') : r.ko_name && t('parcel.ko', { ko: titleCase(r.ko_name) }), r.land_type && t(`land.${r.land_type}`), range(r.min_area_m2, r.max_area_m2, fmtArea), r.budget_eur && `${t('market.budget')} ${fmtEur(r.budget_eur)}`].filter(Boolean).join(', ')}</span>
           <div className="chips">
             <button onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}><Icon name="search" size={18} />{t('market.matches')}</button>
             <button onClick={() => patch(r, { paused: !r.paused })}>{r.paused ? t('market.resume') : t('market.pause')}</button>
@@ -186,12 +186,12 @@ function Matches({ request: r }: { request: BuyerRequest }) {
       {none && <p className="hint">{t('market.noMatches')}</p>}
       {m.listings.map((x) => (
         <button key={x.id} className="band" style={landStyle(x.land_type)} onClick={() => nav(`/?cestica=${x.parcel_id}&oglas=${x.id}`)}>
-          <span className="grow"><b>{x.title}</b>k.č. {x.broj}, K.O. {titleCase(x.ko_name)}</span><b>{fmtEur(x.price_eur)}</b>
+          <span className="grow"><b>{x.title}</b>{t('parcel.no', { broj: x.broj })}, {t('parcel.ko', { ko: titleCase(x.ko_name) })}</span><b>{fmtEur(x.price_eur)}</b>
         </button>
       ))}
       {m.marks.map((x) => (
         <button key={x.land_id} className="band" onClick={() => nav(`/?cestica=${x.parcel_id}`)}>
-          <span className="grow"><b>{t('market.openToSell', { name: x.owner_name })}</b>k.č. {x.broj}, {fmtArea(x.area_m2)}, K.O. {titleCase(x.ko_name)}</span>
+          <span className="grow"><b>{t('market.openToSell', { name: x.owner_name })}</b>{t('parcel.no', { broj: x.broj })}, {fmtArea(x.area_m2)}, {t('parcel.ko', { ko: titleCase(x.ko_name) })}</span>
         </button>
       ))}
       {m.private.map((x) => (

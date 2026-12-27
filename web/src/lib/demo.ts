@@ -3,6 +3,7 @@
  * Čestice su stvaran isječak DGU katastra (public/demo/*.json, izvoz: npm run export:demo -w api),
  * a korisnici, oglasi i poruke žive u localStorage ovog uređaja.
  */
+import { isEnglish } from '../i18n/locale';
 import { ApiError, demoPhotos, getToken, type DayNotes, type Lead, type Note, type StoryItem } from './api';
 import { isLand, isUnit, kindOf, landMatches, landTypeFor, plan, sidesOf, type LandType, type SideNote } from './land';
 import { MIN_PRICE, type Deal, type Rent } from './deal';
@@ -50,7 +51,7 @@ function probePois() {
     const built = list.filter((f) => /^(KUĆA|DVORIŠTE|ZGRADA|STAMBENA)/.test(f.properties.use) && f.properties.a > 400);
     const every: Record<string, number> = { school: 211, kindergarten: 173, shop: 97, pharmacy: 263, hospital: 4001 };
     return Object.entries(every).flatMap(([kind, n]) => built.filter((f) => f.properties.id % n === 7 % n).slice(0, 12)
-      .map((f, i) => ({ kind, c: labelPoint(f.geometry) as [number, number], name: `Probni podatak ${i + 1}` })));
+      .map((f, i) => ({ kind, c: labelPoint(f.geometry) as [number, number], name: `${isEnglish() ? 'Sample point' : 'Probni podatak'} ${i + 1}` })));
   });
   return probe;
 }
@@ -157,7 +158,7 @@ async function db(): Promise<State> {
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* pun localStorage: radimo samo u memoriji */ } };
 export function resetDemo() {
-  try { Object.keys(localStorage).filter((k) => k.startsWith('zemljica.')).forEach((k) => localStorage.removeItem(k)); } catch { /* */ }
+  try { Object.keys(localStorage).filter((k) => k.startsWith('zemljica.') && k !== 'zemljica.lang').forEach((k) => localStorage.removeItem(k)); } catch { /* */ }
   state = null;
 }
 

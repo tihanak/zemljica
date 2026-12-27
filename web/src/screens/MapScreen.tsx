@@ -5,7 +5,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { brand } from '../brand';
 import { DealToggle } from '../components/DealFields';
 import { priceOf, type Deal } from '../lib/deal';
-import { fmtDate, plural, useT } from '../i18n';
+import { fmtDate, plural, useT, locale } from '../i18n';
 import { api, ApiError, DEMO, type Ko, type Lead, type LiveListing, type Parcel, type SiParcel } from '../lib/api';
 import { useConfig } from '../lib/config';
 import { bbox, contains, type Poly } from '../lib/geo';
@@ -524,7 +524,7 @@ export function MapScreen({ active }: { active: boolean }) {
     <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }}>
       <TopBar onMap />
       <div className="map-wrap" style={{ position: 'relative', flex: 1, minHeight: 0 }}>
-        <div ref={box} className="map" role="application" aria-label="Katastarska karta" />
+        <div ref={box} className="map" role="application" aria-label={t('map.label')} />
 
         {!sel && (
           <div className={'where' + (selling ? '' : ' browse')}>
@@ -553,7 +553,7 @@ export function MapScreen({ active }: { active: boolean }) {
         {offlineMode && <div className="offline-badge" role="status"><Icon name="offline" size={16} />{t('layers.offlineOn')}</div>}
         {siOn && (siSel || siNote) && !sel && (
           <div className="zone-note si-note" role="status">
-            {siSel ? <><b>{t('si.parcel', { broj: siSel.broj })}</b> {t('si.ko', { name: titleCase(siSel.ko_name), id: siSel.ko_id })}{siSel.area_m2 ? `, ${Math.round(siSel.area_m2).toLocaleString('hr-HR')} m²` : ''}. {t('si.viewOnly')}</> : siNote}
+            {siSel ? <><b>{t('si.parcel', { broj: siSel.broj })}</b> {t('si.ko', { name: titleCase(siSel.ko_name), id: siSel.ko_id })}{siSel.area_m2 ? `, ${Math.round(siSel.area_m2).toLocaleString(locale())} m²` : ''}. {t('si.viewOnly')}</> : siNote}
           </div>
         )}
         {zoneOn && <div className="zone-note" role="note"><b>{t('layers.zone')}.</b> {t('layers.zoneText')} {t('layers.zoneSource')}</div>}
@@ -639,14 +639,14 @@ export function MapScreen({ active }: { active: boolean }) {
             <span className="hint">{t('layers.offlineText')}</span>
             {offline.map((k) => (
               <div key={k.id} className="row between" style={{ gap: 8 }}>
-                <span style={{ fontSize: 14 }}>✓ {t('layers.offlineSaved', { name: titleCase(k.name), n: k.count.toLocaleString('hr-HR'), date: fmtDate(k.saved_at) })}</span>
+                <span style={{ fontSize: 14 }}>✓ {t('layers.offlineSaved', { name: titleCase(k.name), n: k.count.toLocaleString(locale()), date: fmtDate(k.saved_at) })}</span>
                 <button className="btn alt" onClick={async () => { await removeOffline(k.id); setOffline(offlineList()); if (!offlineList().length) setOfflineSim(false); }}>{t('layers.offlineRemove')}</button>
               </div>
             ))}
             {koForOffline && !offline.some((k) => k.id === koForOffline.id) ? (
               <button className="btn btn-block" onClick={async () => {
                 try { await saveOffline(koForOffline); setOffline(offlineList()); } catch { toast(t('common.error')); }
-              }}>{t('layers.offlineSave', { name: titleCase(koForOffline.name), n: koForOffline.parcels.toLocaleString('hr-HR') })}</button>
+              }}>{t('layers.offlineSave', { name: titleCase(koForOffline.name), n: koForOffline.parcels.toLocaleString(locale()) })}</button>
             ) : !koForOffline && <span className="hint">{t('layers.offlineNone')}</span>}
             {DEMO && offline.length > 0 && (
               <label className="row" style={{ gap: 8, fontSize: 14 }}>

@@ -1,4 +1,5 @@
 import { priceOf, type Deal } from './deal';
+import { isEnglish } from '../i18n';
 import type { LandType } from './land';
 import { DEMO } from './api';
 import { toast } from './toast';
@@ -12,7 +13,7 @@ export async function shareListing(
   t: (k: any, v?: Record<string, string | number>) => string,
 ) {
   const text = t('share.text', { title: l.title, price: priceOf(l.price_eur, l, t, true), broj, ko });
-  const url = DEMO ? undefined : `${location.origin}/o/${l.id}`;
+  const url = DEMO ? undefined : `${location.origin}/o/${l.id}${isEnglish() ? '?lang=en' : ''}`;
   try {
     if (!DEMO && navigator.share) { await navigator.share({ title: l.title, text, url }); return; }
   } catch (e: any) { if (e?.name === 'AbortError') return; }

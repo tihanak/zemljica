@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MIN_PRICE, priceOf } from '../lib/deal';
-import { fmtDate, useT } from '../i18n';
+import { fmtDate, useT, locale } from '../i18n';
 import { api, type Conversation, type Offer } from '../lib/api';
 import { toast } from '../lib/toast';
 import { Icon } from './Icon';
@@ -65,7 +65,7 @@ export function Offers({ conv, onChanged }: { conv: Conversation; onChanged: () 
         <form className="offer-form" onSubmit={send}>
           <div className="row pair">
             <div className="field"><label htmlFor="op">{t('offer.price')}</label>
-              <input id="op" required inputMode="numeric" autoComplete="off" value={price && Number(price).toLocaleString('hr-HR')} onChange={(e) => setPrice(e.target.value.replace(/\D/g, '').slice(0, 9))} /></div>
+              <input id="op" required inputMode="numeric" autoComplete="off" value={price && Number(price).toLocaleString(locale())} onChange={(e) => setPrice(e.target.value.replace(/\D/g, '').slice(0, 9))} /></div>
             <div className="field"><label htmlFor="od">{t('offer.days')}</label>
               <select id="od" value={days} onChange={(e) => setDays(e.target.value)}>
                 {['3', '7', '14', '30', ''].map((d) => <option key={d} value={d}>{d ? t('offer.daysN', { n: d }) : t('offer.noExpiry')}</option>)}

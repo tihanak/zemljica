@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { fmtArea, fmtDate, useT } from '../i18n';
+import { fmtArea, fmtDate, fmtEur, isEnglish, useT } from '../i18n';
 import { isLand, isUnit, kindOf, landStyle, noteFor, pathOf, plan, box, r1, ringsPath, sidesOf, type LandType } from '../lib/land';
 import { brand } from '../brand';
 import { dealKey, fromRentDraft, isRent, MIN_PRICE, priceOf, rentDraft, type Deal, type RentDraft } from '../lib/deal';
@@ -100,7 +100,7 @@ export function NewListingScreen() {
         <span className="hint">{t('sell.pickHint')}</span>
         {parcels.map((p) => (
           <div key={p.id} className="row between picked" style={landStyle(land)}>
-            <span><b>k.č. {p.broj}</b>{titleCase(p.ko_name)}, {fmtArea(p.area_m2)}</span>
+            <span><b>{t('parcel.no', { broj: p.broj })}</b>{titleCase(p.ko_name)}, {fmtArea(p.area_m2)}</span>
             <button className="link" onClick={() => setParcels(parcels.filter((x) => x.id !== p.id))}>{t('sell.remove')}</button>
           </div>
         ))}
@@ -192,7 +192,7 @@ export function ListingScreen() {
       {isRent(l) && l.status !== 'sold' && <RentCard key={`rent-${isLand(l.land_type)}`} listing={l} onChange={setL} />}
       <div className="lines">
         {l.parcels.map((p) => (
-          <Link key={p.id} to={`/?cestica=${p.id}${l.is_live ? `&oglas=${l.id}` : ''}`}><Icon name="map" /><span className="grow">k.č. {p.broj}, {titleCase(p.ko_name)}</span><b>{fmtArea(p.area_m2)}</b></Link>
+          <Link key={p.id} to={`/?cestica=${p.id}${l.is_live ? `&oglas=${l.id}` : ''}`}><Icon name="map" /><span className="grow">{t('parcel.no', { broj: p.broj })}, {titleCase(p.ko_name)}</span><b>{fmtArea(p.area_m2)}</b></Link>
         ))}
       </div>
       {error && <div className="error">{error}</div>}
@@ -235,7 +235,7 @@ export function ListingScreen() {
             </>
           ) : l.status !== 'sold' && (
             <>
-              <button className="btn btn-block" onClick={() => act('/subscribe')}>{t('listing.subStart')} · {cfg.subscriptionPriceEur} €</button>
+              <button className="btn btn-block" onClick={() => act('/subscribe')}>{t('listing.subStart')} · {fmtEur(cfg.subscriptionPriceEur, 2)}</button>
               <span className="hint">{t('listing.subTest')}</span>
             </>
           )}
@@ -429,7 +429,7 @@ function TimelineCard({ listing: l, onChange }: { listing: Listing; onChange: (l
         <div key={i} className="row" style={{ alignItems: 'stretch' }}>
           <div className="field" style={{ width: 96, flex: 'none' }}>
             <label htmlFor={`sy${i}`} className="sr-only">{t('sell.storyYear')}</label>
-            <input id={`sy${i}`} placeholder="1978." maxLength={12} value={x.year} onChange={(e) => set(i, 'year', e.target.value)} />
+            <input id={`sy${i}`} placeholder={isEnglish() ? '1978' : '1978.'} maxLength={12} value={x.year} onChange={(e) => set(i, 'year', e.target.value)} />
           </div>
           <div className="field" style={{ flex: 1 }}>
             <label htmlFor={`st${i}`} className="sr-only">{t('sell.storyText')}</label>

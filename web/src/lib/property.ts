@@ -2,6 +2,7 @@
  * Podaci o nekretnini: koja polja ima koja vrsta, i kako se ispisuju.
  * Iste vrijednosti provjerava poslužitelj (Property u api/src/lib/land.ts).
  */
+import { isEnglish, locale } from '../i18n';
 import type { MessageKey } from '../i18n/hr';
 import { isLand, isUnit, type LandType } from './land';
 
@@ -72,7 +73,7 @@ export function fromDraft(d: PropertyDraft, type: LandType): Property {
 }
 
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
-const num = (n: number) => n.toLocaleString('hr-HR', { maximumFractionDigits: 1 });
+const num = (n: number) => n.toLocaleString(locale(), { maximumFractionDigits: 1 });
 export const floorText = (n: number, t: T) => (n < 0 ? t('prop.basement') : n === 0 ? t('prop.ground') : t('prop.floorN', { n }));
 /** Vrijednost polja za ispis u oglasu. */
 export function propertyText(p: Property, k: PropertyKey, t: T): string | null {
@@ -81,7 +82,7 @@ export function propertyText(p: Property, k: PropertyKey, t: T): string | null {
   if (k === 'living_m2') return `${num(v as number)} m²`;
   if (k === 'height_m') return `${num(v as number)} m`;
   if (k === 'floor') return floorText(v as number, t);
-  if (k === 'year') return `${v}.`;
+  if (k === 'year') return isEnglish() ? String(v) : `${v}.`;
   if (k === 'energy') return v === 'izuzeto' ? t('prop.energy.izuzeto') : String(v);
   if (isOption(k)) return t(`prop.${k}.${v}` as MessageKey);
   return num(v as number);

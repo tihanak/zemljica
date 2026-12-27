@@ -1,3 +1,5 @@
+import { isEnglish } from '../i18n/locale';
+import { serverText } from '../i18n/server';
 import type { LandType, SideNote } from './land';
 import type { Property } from './property';
 import type { Deal, Rent } from './deal';
@@ -13,7 +15,7 @@ export const setToken = (t: string | null) => {
 };
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string) { super(isEnglish() ? serverText(message) : message); }
 }
 
 export const DEMO = import.meta.env.VITE_DEMO === '1';

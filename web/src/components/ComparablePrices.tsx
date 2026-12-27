@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useT } from '../i18n';
+import { useT, locale } from '../i18n';
 import { api } from '../lib/api';
 import { priceOf, unitPrice } from '../lib/deal';
 import { COMPARABLE, type Comparables } from '../lib/explore';
@@ -23,7 +23,7 @@ export function ComparablePrices({ parcelId, listingId, compact = false, onOpen 
       <div className="lines">
         {c.items.slice(0, 4).map((x) => (
           <button key={x.id} className="row between" onClick={() => onOpen?.(x.parcel_id)} disabled={!onOpen}>
-            <span className="grow">{x.title}<small>{(x.dist_m / 1000).toLocaleString('hr-HR', { maximumFractionDigits: 1 })} km</small></span>
+            <span className="grow">{x.title}<small>{(x.dist_m / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })} km</small></span>
             <b>{priceOf(x.price_eur, c, t)}</b>
           </button>
         ))}

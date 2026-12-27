@@ -2,7 +2,7 @@ import { localSaved, toggleLocal } from '../lib/localSaved';
 import { createPortal } from 'react-dom';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { fmtArea, fmtDate, useT } from '../i18n';
+import { fmtArea, fmtDate, landUseName, locale, quoted, useT } from '../i18n';
 import { api, type Listing, type Parcel } from '../lib/api';
 import { isLand, isUnit, kindOf, landStyle, landTypeFor, LAND_TYPES, REALTY_TYPES, UNIT_TYPES, type LandType } from '../lib/land';
 import { fromDraft, propertyLine, type PropertyDraft } from '../lib/property';
@@ -67,7 +67,7 @@ function ParcelTools({ parcel: p, onOpen }: { parcel: Parcel; onOpen?: (id: numb
   const [tool, setTool] = useState<Tool | null>(null);
   if (p.offline) return null;
   const geometry = p.listing?.geometry ?? p.geometry;
-  const title = `k.č. ${p.listing?.parcels.map((x) => x.broj).join(', ') ?? p.broj}, K.O. ${titleCase(p.ko_name)}`;
+  const title = `${t('parcel.no', { broj: p.listing?.parcels.map((x) => x.broj).join(', ') ?? p.broj })}, ${t('parcel.ko', { ko: titleCase(p.ko_name) })}`;
   return (
     <>
       <div className="chips" role="group" aria-label={t('tools.title')}>
@@ -139,7 +139,7 @@ export function ParcelSheet({ parcel: p, back, onClose, onOpen, onSell, onChange
       <Sheet type={l.land_type} label={l.title} onClose={onClose} back={viaList || !back ? toAll : back} extra={<FollowButton parcelId={p.id} />}>
         <div className="price">{priceOf(l.price_eur, l, t)}</div>
         <p className="line">{t(dealKey(l, 'parcel.line', 'parcel.lineRent', 'parcel.lineLease'), { land: t(`land.${l.land_type}`), area: (isLand(l.land_type) ? '' : propertyLine(l.property, t)) || (unit ? '' : fmtArea(area)), name: first }).replace(', ,', ',')}{was && <>, <s>{t('parcel.priceWas', { price: priceOf(was, l, t) })}</s></>}</p>
-        <p className="say">{l.owner_quote ? `„${l.owner_quote}”` : l.title}</p>
+        <p className="say">{l.owner_quote ? quoted(l.owner_quote) : l.title}</p>
         <div className="row pair">
           {unit ? <button className="btn" onClick={() => onOpen('write')}>{t('inquiry.quick')}</button> : <button className="btn" onClick={() => onOpen('walk')}>{t('walk.title')}</button>}
           <button className="btn alt" onClick={() => onOpen('view')}>{t('parcel.full')}</button>
@@ -156,7 +156,7 @@ export function ParcelSheet({ parcel: p, back, onClose, onOpen, onSell, onChange
     setBusy(true);
     try { onChange(await api<Parcel>(`/api/parcels/${p.id}/interest`, { method: p.i_am_interested ? 'DELETE' : 'PUT' })); } finally { setBusy(false); }
   };
-  const facts = [p.land_use[0] && titleCase(p.land_use[0].name), p.buildings[0] && titleCase(p.buildings[0]), `K.O. ${titleCase(p.ko_name)}`].filter(Boolean).join(', ');
+  const facts = [p.land_use[0] && landUseName(p.land_use[0].name), p.buildings[0] && landUseName(p.buildings[0]), t('parcel.ko', { ko: titleCase(p.ko_name) })].filter(Boolean).join(', ');
   const sellers = p.open_to_sell ?? [];
   const reload = async () => { try { onChange(await api<Parcel>(`/api/parcels/${p.id}`)); } catch { /* ostaje staro */ } };
   return (
@@ -253,7 +253,7 @@ export function PaintSheet({ parcel: p, type, deal, onDeal, back, onPaint, onClo
       <form className="paint-form" onSubmit={create}>
         <PropertyFields type={type} value={prop} onChange={setProp} unitLabel={unit} onUnitLabel={setUnit} only={['living_m2', 'rooms', 'floor', 'use', 'spot']} />
         <div className="field"><label htmlFor="pp">{t(dealKey({ deal, land_type: type }, 'map.priceLabel', 'rent.priceMonth', 'rent.priceYear'))}</label>
-          <input id="pp" required inputMode="numeric" autoComplete="off" value={price && Number(price).toLocaleString('hr-HR')} onChange={(e) => setPrice(e.target.value.replace(/\D/g, '').slice(0, 9))} /></div>
+          <input id="pp" required inputMode="numeric" autoComplete="off" value={price && Number(price).toLocaleString(locale())} onChange={(e) => setPrice(e.target.value.replace(/\D/g, '').slice(0, 9))} /></div>
         <div className="field"><label htmlFor="pq">{t('map.quoteLabel')}</label>
           <input id="pq" maxLength={200} value={quote} placeholder={t('sell.quotePh')} onChange={(e) => setQuote(e.target.value)} /></div>
         {error && <div className="error" role="alert">{error}</div>}

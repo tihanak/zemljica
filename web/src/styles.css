@@ -45,18 +45,16 @@ h3 { font-size: 28px; line-height: 1; }
 .logo-mark { flex: none; }
 .logo-text { display: grid; gap: 6px; }
 .logo-text img { display: block; height: auto; max-width: 100%; }
-.logo-name { display: flex; align-items: flex-end; gap: 9px; }
-.logo-name img { width: 111px; flex: none; }
-.logo-name small { font: 400 13px/1 var(--font-sans); color: var(--head-soft); padding-bottom: 7px; white-space: nowrap; overflow: hidden; }
+.logo-name { width: 111px; }
 .logo-slogan { width: 201px; }
-@media (max-width: 359px) { .logo-name small { display: none; } }
+:lang(en) .logo-name { width: 105px; }
+:lang(en) .logo-slogan { width: 216px; }
 
 .intro { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: space-between; outline: none; }
 .intro-head { background: var(--head); padding: calc(28px + var(--top)) 24px 24px; }
 .intro-head .logo-mark { display: block; width: 110px; height: auto; margin-bottom: 18px; }
 .intro-head .logo-text { gap: 12px; }
-.intro-head .logo-name img { width: 180px; }
-.intro-head .logo-name small { font-size: 15px; padding-bottom: 12px; }
+.intro-head .logo-name { width: 180px; }
 .intro-head .logo-slogan { width: 350px; }
 .intro-foot { background: var(--white); padding: 14px 20px max(16px, var(--bottom)); }
 .intro-foot .btn { max-width: 520px; display: flex; margin: 0 auto; }
@@ -64,7 +62,7 @@ h3 { font-size: 28px; line-height: 1; }
 @media (max-height: 620px) {
   .intro-head { display: flex; align-items: center; gap: 14px; padding: calc(16px + var(--top)) 20px 18px; min-height: 168px; }
   .intro-head .logo-mark { width: 78px; margin: 0; }
-  .intro-head .logo-name img { width: 142px; }
+  .intro-head .logo-name { width: 142px; }
 }
 
 .backbar { background: var(--white); padding: 0 12px; border-bottom: 1px solid var(--hedge); }
@@ -517,3 +515,9 @@ button.link { background: none; border: 0; padding: 0; color: var(--ink); text-d
   .land-bar button { padding-top: 7px; gap: 2px; font-size: 17px; }
   .map-wrap .map-tools { flex-direction: row; gap: 6px; }
 }
+/* jezik: gumb u zaglavlju i izbor na uvodu */
+.lang-switch { min-width: 44px; height: 44px; display: grid; place-items: center; font: 700 16px/1 var(--font-sans); color: var(--head-text); }
+.lang-switch span { padding: 6px 7px; border: 1.5px solid var(--head-soft); border-radius: 4px; }
+.ad-tools .sq[lang] { font: 700 16px/1 var(--font-sans); }
+.intro-foot .lang-choice { margin-bottom: 12px; }
+@media (max-width: 359px) { .page .logo-slogan { display: none; } }

@@ -882,5 +882,23 @@ export const hr = {
   'offer.nonBindingRent': 'Ponuda nije obvezujuća. To je zapis vašeg dogovora, a najam ili zakup ugovorite pisanim ugovorom.',
   'filters.maxRent': 'Najviša najamnina (€)',
   'filters.rentNote': 'Najam nekretnina je po mjesecu, a zakup zemljišta po godini. Pokazuju se samo objavljeni oglasi.',
+  // jezik i oznake čestice
+  'nav.menu': 'Glavni izbornik',
+  'map.label': 'Katastarska karta',
+  'search.brojPh': 'npr. 769/1',
+  'parcel.no': 'k.č. {broj}',
+  'parcel.ko': 'K.O. {ko}',
+  'parcel.planLabel': 'Oblik čestice',
+  'parcel.ownWords': 'Naslov, opis i bilješke napisao je vlasnik.',
+  'gallery.prev': 'Prethodna',
+  'gallery.next': 'Sljedeća',
+  'gallery.show': 'Prikaži fotografiju {n}',
+  'gallery.open': '{alt}, fotografija {n} od {of}, otvori preko cijelog ekrana',
+  'gallery.alt': '{alt}, fotografija {n}',
+  'gallery.count.one': '{n} fotografija', 'gallery.count.few': '{n} fotografije', 'gallery.count.many': '{n} fotografija',
+  'saved.unread': 'novih obavijesti: {n}',
+  'messages.unread': 'nepročitano: {n}',
+  'price.upTo': 'do {price}',
+  'admin.only': 'Samo za administratore.',
 };
 export type MessageKey = keyof typeof hr;

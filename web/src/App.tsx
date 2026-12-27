@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { LangContext, useT, type Lang } from './i18n';
+import { currentLang, rememberLang } from './i18n/locale';
+import { applyLang } from './brand';
 import { DEMO } from './lib/api';
 import { SessionProvider, useSession } from './lib/session';
 import { Intro, introNeeded } from './components/Intro';
@@ -23,16 +25,16 @@ function BottomNav() {
   // biranje vlastite čestice događa se na karti, ali pripada kartici "Prodajem"
   const selling = loc.pathname === '/' && new URLSearchParams(loc.search).has('prodajem');
   return (
-    <nav className="bottomnav" aria-label="Glavni izbornik">
+    <nav className="bottomnav" aria-label={t('nav.menu')}>
       <NavLink to="/" end className={({ isActive }) => (isActive && !selling ? 'active' : '')}><Icon name="map" />{t('nav.map')}</NavLink>
       <NavLink to="/spremljeno">
         <Icon name="bookmark" />{t('nav.saved')}
-        {!!me?.notifications && <span className="badge" aria-label={`${me.notifications} novih obavijesti`}>{me.notifications}</span>}
+        {!!me?.notifications && <span className="badge" aria-label={t('saved.unread', { n: me.notifications })}>{me.notifications}</span>}
       </NavLink>
       <NavLink to="/prodajem" className={({ isActive }) => (isActive || selling ? 'active' : '')}><Icon name="plus" />{t('nav.sell')}</NavLink>
       <NavLink to="/poruke">
         <Icon name="chat" />{t('nav.messages')}
-        {!!me?.unread && <span className="badge" aria-label={`${me.unread} nepročitano`}>{me.unread}</span>}
+        {!!me?.unread && <span className="badge" aria-label={t('messages.unread', { n: me.unread })}>{me.unread}</span>}
       </NavLink>
     </nav>
   );
@@ -75,8 +77,8 @@ function Shell() {
 }
 
 export function App() {
-  const [lang, setLangState] = useState<Lang>(() => { try { return (localStorage.getItem('zemljica.lang') as Lang) || 'hr'; } catch { return 'hr'; } });
-  const value = useMemo(() => ({ lang, setLang: (l: Lang) => { try { localStorage.setItem('zemljica.lang', l); } catch { /* */ } document.documentElement.lang = l; setLangState(l); } }), [lang]);
+  const [lang, setLangState] = useState<Lang>(currentLang);
+  const value = useMemo(() => ({ lang, setLang: (l: Lang) => { rememberLang(l); applyLang(l); setLangState(l); } }), [lang]);
   return (
     <LangContext.Provider value={value}>
       <SessionProvider>
