@@ -539,3 +539,34 @@ button.link { background: none; border: 0; padding: 0; color: var(--ink); text-d
 .ad-tools .sq[lang] { font: 700 16px/1 var(--font-sans); }
 .intro-foot .lang-choice { margin-bottom: 12px; }
 @media (max-width: 359px) { .page .logo-slogan { display: none; } }
+
+/* ---- zamjena, potpuni podaci, kalkulatori i vodiči ---- */
+.tick { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding: 10px 0; font-weight: 600; cursor: pointer; }
+.tick input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--ink); }
+.exchange-fields { display: flex; flex-direction: column; gap: 6px; }
+.part { scroll-margin-top: 120px; }
+.part:focus { outline: none; }
+.with-icon { display: flex; align-items: center; gap: 10px; }
+.meter { display: flex; gap: 4px; }
+.meter i { flex: 1; height: 10px; border: 2px solid var(--ink); }
+.meter .on { background: var(--ink); }
+.card.quiet .lines button { text-align: left; width: 100%; min-height: 48px; font-weight: 600; }
+.card.quiet .lines > * { border-color: var(--ink); }
+.marks { display: flex; flex-wrap: wrap; gap: 4px 16px; font-weight: 700; }
+.marks span { display: inline-flex; align-items: center; gap: 6px; }
+.ad-field .marks { font-size: 16px; }
+.lead { font-size: 19px; line-height: 1.4; }
+.guide-step { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
+.guide-step ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.result { background: var(--head); color: var(--white); padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.result b { display: block; font: 800 44px/1 var(--font-display); overflow-wrap: anywhere; }
+.result .hint { color: var(--white); }
+.pair-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.plot { margin: 0; display: flex; gap: 18px; align-items: center; }
+.plot svg { width: 45%; max-width: 200px; flex: none; display: block; }
+.plot figcaption { display: flex; flex-direction: column; gap: 14px; }
+.plot figcaption span { display: grid; grid-template-columns: 16px 1fr; gap: 2px 8px; align-items: center; }
+.plot i { width: 16px; height: 16px; border: 2px solid var(--ink); }
+.plot figcaption b { grid-column: 2; font: 800 26px/1 var(--font-display); }
+.field input[aria-invalid="true"] { border-color: var(--alert); }
+.field .hint b { color: var(--ink); }

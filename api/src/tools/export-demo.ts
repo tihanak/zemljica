@@ -29,6 +29,8 @@ const EXAMPLES: {
   property?: Record<string, unknown>; unit?: string; sameAs?: string;
   /** Najam ili zakup: uvjeti; bez njih je primjer na prodaju. */
   rent?: Record<string, unknown>;
+  /** Uz prodaju prihvaća i zamjenu: rečenica o tome što bi uzeo. */
+  exchange?: string;
 }[] = [
   {
     near: [16.3285, 46.2995], use: 'DVORIŠTE', min: 650, max: 1400, house: true, kind: 'kuca', owner: 'Ivana Horvat',
@@ -64,7 +66,7 @@ const EXAMPLES: {
   },
   {
     near: [16.3215, 46.2925], use: 'ORANICA', min: 1500, max: 12000, kind: 'zemljiste', owner: 'Petar Babić',
-    title: 'Oranica na rubu grada', price: 14000,
+    title: 'Oranica na rubu grada', price: 14000, exchange: 'Uzeo bih i vinograd ili voćnjak do 30 km od Varaždina.',
     quote: 'Kukuruz smo pobrali u listopadu. Zemlja je spremna za proljeće.',
     description: 'Ravna oranica uz naselje, pristup s puta. Prema prostornom planu dio je u građevinskom području (provjeriti u gradu).\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
     notes: [{ t: 'text', x: 300, y: 500, s: 'do grada 5 min' }],
@@ -100,7 +102,7 @@ const EXAMPLES: {
   },
   {
     near: [16.3368, 46.2888], use: 'ORANICA', min: 1800, max: 6000, kind: 'zemljiste', owner: 'Josip Vidović', land: 'vinograd',
-    title: 'Mladi vinograd, graševina', price: 27000,
+    title: 'Mladi vinograd, graševina', price: 27000, exchange: 'Mijenjam i za manji stan u gradu, razliku dogovorimo.',
     quote: 'Tata je redove sadio po konopcu.',
     description: 'Vinograd posađen 2016. na bivšoj oranici (u katastru je još oranica). 900 trsova.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
     notes: [], story: [{ year: '2016.', text: 'Posadili smo 900 trsova graševine.' }, { year: '2019.', text: 'Prvo vino, taman za jednu svadbu.' }],
@@ -271,6 +273,7 @@ async function main() {
       owner_name: ex.owner, owner_quote: ex.quote, notes: ex.notes, photo: ex.photo && existsSync(`${OUT}/${ex.photo}`) ? ex.photo : null, parcel_ids: [p.id],
       story: ex.story, day: ex.day ?? null, land_type: ex.land ?? (await one<{ t: string }>('SELECT land_type_for($1, $2) AS t', [ex.kind, ex.use]))!.t, sides: ex.sides ?? [],
       property: ex.property ?? {}, unit_label: ex.unit ?? null, deal: ex.rent ? 'najam' : 'prodaja', rent: ex.rent ?? {},
+      exchange: !!ex.exchange, exchange_note: ex.exchange ?? null,
     });
     console.log(`✓ ${ex.title}: k.č. ${p.broj} (${p.id})`);
   }

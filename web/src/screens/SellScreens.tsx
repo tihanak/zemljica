@@ -6,6 +6,7 @@ import { brand } from '../brand';
 import { dealKey, fromRentDraft, isRent, MIN_PRICE, priceOf, rentDraft, type Deal, type RentDraft } from '../lib/deal';
 import { useSession } from '../lib/session';
 import { LandPicker, suggestLand, titleCase } from './ParcelSheet';
+import type { Section } from '../lib/complete';
 import { useConfig } from '../lib/config';
 import { api, photoUrl, type Ko, type Listing, type Parcel } from '../lib/api';
 import { RequireLogin } from '../components/RequireLogin';
@@ -16,6 +17,8 @@ import { NotesEditor } from '../components/NotesEditor';
 import type { DayNotes, StoryItem } from '../lib/api';
 import { Icon } from '../components/Icon';
 import { DealToggle, RentFields } from '../components/DealFields';
+import { CompletenessCard } from '../components/Completeness';
+import { ExchangeCard, ExchangeFields, exchangeDraft, fromExchange } from '../components/ExchangeFields';
 import { PropertyFields } from '../components/PropertyFields';
 import { fieldsOf, fromDraft, needsEnergy, toDraft, type PropertyDraft } from '../lib/property';
 import type { MessageKey } from '../i18n/hr';
@@ -31,6 +34,9 @@ function Page({ children }: { children: React.ReactNode }) {
   return <div className="page"><TopBar /><RequireLogin><div className="page-inner">{children}</div></RequireLogin></div>;
 }
 
+/** Dio ekrana oglasa na koji vodi popis „Potpuni podaci". */
+const Part = ({ id, children }: { id: Section; children: React.ReactNode }) => <div id={id} className="part" tabIndex={-1}>{children}</div>;
+
 export function SellScreen() {
   const t = useT();
   const { me } = useSession();
@@ -44,6 +50,7 @@ export function SellScreen() {
         <p>{t('sell.intro')}</p>
         <Link to="/?prodajem=1&nova=1" className="btn btn-block">{t('sell.onMap')}</Link>
         <Link to="/prodajem/novi" className="btn alt btn-block">{t('sell.byNumber')}</Link>
+        <Link to="/alati" className="link">{t('guides.title')}</Link>
         {me && <h2>{t('sell.mine')}</h2>}
         {items?.length === 0 && <p className="muted">{t('sell.none')}</p>}
       </div>
@@ -74,6 +81,7 @@ export function NewListingScreen() {
   const [price, setPrice] = useState('');
   const [deal, setDeal] = useState<Deal>(params.get('ponuda') === 'najam' ? 'najam' : 'prodaja');
   const [rent, setRent] = useState<RentDraft>(() => rentDraft());
+  const [swap, setSwap] = useState(() => exchangeDraft());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -87,7 +95,7 @@ export function NewListingScreen() {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      const l = await api<Listing>('/api/listings', { body: { kind: land ? kindOf(land) : 'zemljiste', landType: land ?? undefined, property: land ? fromDraft(prop, land) : undefined, unitLabel: land && isUnit(land) ? unit.trim() : undefined, title, description, deal, rent: deal === 'najam' && land ? fromRentDraft(rent, land) : undefined, priceEur: Number(price.replace(/\D/g, '')), ownerQuote: quote || undefined, parcelIds: parcels.map((p) => p.id) } });
+      const l = await api<Listing>('/api/listings', { body: { kind: land ? kindOf(land) : 'zemljiste', landType: land ?? undefined, property: land ? fromDraft(prop, land) : undefined, unitLabel: land && isUnit(land) ? unit.trim() : undefined, title, description, deal, rent: deal === 'najam' && land ? fromRentDraft(rent, land) : undefined, ...fromExchange(swap, deal), priceEur: Number(price.replace(/\D/g, '')), ownerQuote: quote || undefined, parcelIds: parcels.map((p) => p.id) } });
       nav(`/prodajem/${l.id}`, { replace: true });
     } catch (err: any) { setError(err.message); } finally { setBusy(false); }
   };
@@ -128,6 +136,7 @@ export function NewListingScreen() {
         <div className="field"><label htmlFor="desc">{t('sell.desc')}</label><textarea id="desc" maxLength={4000} placeholder={t('sell.descPh')} value={description} onChange={(e) => setDescription(e.target.value)} /></div>
         <div className="field"><label htmlFor="price">{t(dealKey({ deal, land_type: land }, 'sell.price', 'rent.priceMonth', 'rent.priceYear'))}</label><input id="price" required inputMode="numeric" placeholder={deal === 'najam' ? '500' : '25000'} value={price} onChange={(e) => setPrice(e.target.value)} /></div>
         {deal === 'najam' && land && <RentFields type={land} value={rent} onChange={setRent} />}
+        {deal === 'prodaja' && <ExchangeFields value={swap} onChange={setSwap} />}
         {error && <div className="error">{error}</div>}
         <button className="btn btn-block" disabled={busy || parcels.length === 0 || !land}>{t('sell.create')}</button>
       </form>
@@ -189,7 +198,9 @@ export function ListingScreen() {
       {l.interest_count > 0 && <span className="hint"><Icon name="hand" size={15} /> {t('listing.interest', { n: l.interest_count })}</span>}
       {l.status === 'approved' && <ActiveCard l={l} onConfirm={() => act('/confirm')} />}
       {['draft', 'rejected', 'approved', 'paused'].includes(l.status) && <PriceCard key={l.deal} l={l} onSave={(p, deal) => act('', { priceEur: p, deal }, 'PATCH')} />}
-      {isRent(l) && l.status !== 'sold' && <RentCard key={`rent-${isLand(l.land_type)}`} listing={l} onChange={setL} />}
+      {l.status !== 'sold' && <CompletenessCard listing={l} />}
+      {isRent(l) && l.status !== 'sold' && <Part id="uredi-najam"><RentCard key={`rent-${isLand(l.land_type)}`} listing={l} onChange={setL} /></Part>}
+      {!isRent(l) && l.status !== 'sold' && <ExchangeCard listing={l} onChange={setL} />}
       <div className="lines">
         {l.parcels.map((p) => (
           <Link key={p.id} to={`/?cestica=${p.id}${l.is_live ? `&oglas=${l.id}` : ''}`}><Icon name="map" /><span className="grow">{t('parcel.no', { broj: p.broj })}, {titleCase(p.ko_name)}</span><b>{fmtArea(p.area_m2)}</b></Link>
@@ -197,7 +208,7 @@ export function ListingScreen() {
       </div>
       {error && <div className="error">{error}</div>}
 
-      {fieldsOf(l.land_type).length > 0 && <PropertyCard key={l.land_type} listing={l} onChange={setL} />}
+      {fieldsOf(l.land_type).length > 0 && <Part id="uredi-podatke"><PropertyCard key={l.land_type} listing={l} onChange={setL} /></Part>}
 
       <section className="card">
         <h3>{t('listing.verifyTitle')}</h3>
@@ -219,9 +230,9 @@ export function ListingScreen() {
         )}
       </section>
 
-      <TextCard listing={l} onChange={setL} />
-      {!isUnit(l.land_type) && <SidesCard listing={l} onChange={setL} />}
-      <StoryCard listing={l} onChange={setL} />
+      <Part id="uredi-tekst"><TextCard listing={l} onChange={setL} /></Part>
+      {!isUnit(l.land_type) && <Part id="uredi-strane"><SidesCard listing={l} onChange={setL} /></Part>}
+      <Part id="uredi-pricu"><StoryCard listing={l} onChange={setL} /></Part>
       <TimelineCard listing={l} onChange={setL} />
 
       {cfg.subscriptionsEnabled ? (
