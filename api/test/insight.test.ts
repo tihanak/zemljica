@@ -78,6 +78,31 @@ describe('oblici', () => {
   });
 });
 
+describe('Ivanovi filtri pretrage', () => {
+  it('širina, duljina, smjer dulje osi, put, javna imovina, more, nacrtano područje', async () => {
+    const c = await lonlat(X0 + 100, Y0 + 30);
+    const near = { ...c, radiusM: 800 };
+    const ids = async (b: any) => { const r = await call('POST', '/api/parcels/find', { near, ...b }); expect(r.status).toBe(200); return r.body.items.map((x: any) => x.id).sort(); };
+    expect(await ids({ minWidth: 19, minLength: 55 })).toEqual([P(1), P(2), P(3)].sort());
+    expect(await ids({ minWidth: 25 })).toEqual([P(3)]);
+    expect(await ids({ axis: 'NS' })).toEqual([P(1), P(2)].sort());
+    expect(await ids({ axis: 'EW' })).toEqual([P(3)]);
+    expect(await ids({ maxRoadM: 40 })).toEqual([P(1)]);
+    const one = (await call('POST', '/api/parcels/find', { near, minWidth: 19, axis: 'NS', sort: 'small' })).body.items[0];
+    expect(one).toMatchObject({ id: P(1), axis: 'NS' });
+    expect(one.width_m).toBeCloseTo(20, 0); expect(one.length_m).toBeCloseTo(60, 0);
+    await q(`INSERT INTO public_parcel (parcel_id, source) VALUES ($1, 'operator') ON CONFLICT DO NOTHING`, [P(2)]);
+    expect(await ids({ axis: 'NS' })).toEqual([P(1)]);
+    expect(await ids({ axis: 'NS', includePublic: true })).toEqual([P(1), P(2)].sort());
+    await q('DELETE FROM public_parcel WHERE parcel_id = $1', [P(2)]);
+    expect(await ids({ maxCoastKm: 5 })).toEqual([]);
+    expect((await ids({ maxCoastKm: 250 })).length).toBeGreaterThan(0);
+    const a = [await lonlat(X0 - 10, Y0 - 10), await lonlat(X0 + 40, Y0 - 10), await lonlat(X0 + 40, Y0 + 80), await lonlat(X0 - 10, Y0 + 80)].map((p) => [p.lng, p.lat]);
+    const r = await call('POST', '/api/parcels/find', { area: a });
+    expect(r.body.items.map((x: any) => x.id)).toEqual([P(1)]);
+  });
+});
+
 describe('pametna pretraga', () => {
   it('traži mjesto i filtrira površinu, vrstu, nagib i stranu; put preskače', async () => {
     const c = await lonlat(X0 + 100, Y0 + 30);

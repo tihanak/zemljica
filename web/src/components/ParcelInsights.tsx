@@ -81,7 +81,7 @@ export function Surroundings({ parcel: p, onClose }: { parcel: Parcel; onClose: 
   return (
     <Panel title={t('nearby.title')} onClose={onClose}>
       {!r && <p>{t('common.loading')}</p>}
-      <DemoNote k="demo.no.nearby" />
+      {DEMO && <p className="demo-note"><b>{t('demo.sample')}</b> {t('demo.sample.osm')}</p>}
       {r && !r.as_of && !DEMO && <p className="hint">{t('nearby.none')}</p>}
       {r?.as_of && <>
         <div className="lines">
@@ -89,7 +89,7 @@ export function Surroundings({ parcel: p, onClose }: { parcel: Parcel; onClose: 
             <div key={x.kind}><span className="grow"><b>{t(`poi.${x.kind}` as any)}</b><small>{x.name ?? t('nearby.unnamed')}</small></span><b>{km(x.distance_m)}</b></div>
           ))}
         </div>
-        <span className="hint">{t('nearby.source', { date: r.as_of })}</span>
+        {!DEMO && <span className="hint">{t('nearby.source', { date: r.as_of })}</span>}
       </>}
     </Panel>
   );

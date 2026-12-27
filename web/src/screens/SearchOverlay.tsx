@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { fmtArea, useT } from '../i18n';
-import { api, type AddressHit, type Ko } from '../lib/api';
+import { api, DEMO, type AddressHit, type Ko } from '../lib/api';
+import { LAND_TYPES, landStyle, type LandType } from '../lib/land';
 import { Icon } from '../components/Icon';
-import { DemoNote } from '../components/DemoNote';
 import { FoundList, type FoundParcel } from '../components/ParcelInsights';
 import { isEmpty, parseIntent, type Intent, type Place } from '../lib/intent';
 
@@ -72,7 +72,7 @@ function AddressFinder({ near, onPick }: { near?: [number, number]; onPick: (h: 
     <div className="field">
       <label htmlFor="addr">{t('address.label')}</label>
       <input id="addr" type="search" autoComplete="off" placeholder={t('address.ph')} value={text} onChange={(e) => setText(e.target.value)} />
-      <DemoNote k="demo.no.address" />
+      {DEMO && <p className="demo-note"><b>{t('demo.sample')}</b> {t('demo.sample.address')}</p>}
       {hits && hits.length === 0 && <span className="hint">{t('address.none')}</span>}
       {hits && hits.length > 0 && (
         <div className="choices">
@@ -136,7 +136,7 @@ function SmartFinder({ kos, near, onPick }: { kos: Ko[]; near?: [number, number]
       <button className="btn" disabled={busy || text.trim().length < 3}>{busy ? t('common.loading') : t('smart.go')}</button>
       {intent && isEmpty(intent) && <span className="hint">{t('smart.notUnderstood')}</span>}
       {chips.length > 0 && <div className="chips static" aria-label={t('smart.understood')}>{chips.map((c) => <span key={c}>{c}</span>)}{!intent?.place && <span>{t('smart.aroundMap')}</span>}</div>}
-      <DemoNote k="demo.no.osm" />
+      {DEMO && <p className="demo-note"><b>{t('demo.sample')}</b> {t('demo.sample.osm')}</p>}
       {error && <div className="error">{error}</div>}
       {res && <span className="hint">{res.total === 0 ? t('smart.none') : t(res.capped ? 'smart.countMany' : 'smart.count', { n: res.total })}</span>}
       {res && <FoundList items={res.items} onOpen={onPick} />}
@@ -227,24 +227,173 @@ function ShapeSketch({ near, onPick }: { near?: [number, number]; onPick: (id: n
   );
 }
 
-export function SearchOverlay({ kos, near, onClose, onPick, onPlace }: {
-  kos: Ko[]; near?: [number, number]; onClose: () => void; onPick: (id: number) => void; onPlace: (lng: number, lat: number) => void;
+type Found = { items: FoundParcel[]; total: number; capped: boolean };
+type Scope = 'near' | 'view' | 'ko' | 'area';
+const AMENITIES = ['school', 'kindergarten', 'shop', 'pharmacy', 'hospital'] as const;
+const num = (v: string) => { const n = Number(v.replace(/\s/g, '').replace(',', '.')); return v.trim() && Number.isFinite(n) ? n : undefined; };
+
+/** Svi Ivanovi filtri pretrage na jednom mjestu (filters.js i explore.js). */
+function FilterFinder({ kos, near, view, area, onPick, onShow, onDraw }: {
+  kos: Ko[]; near?: [number, number]; view?: [number, number, number, number]; area: [number, number][] | null;
+  onPick: (id: number) => void; onShow: (items: FoundParcel[]) => void; onDraw: () => void;
 }) {
   const t = useT();
-  const [sketch, setSketch] = useState(false);
+  const [f, setF] = useState<Record<string, string>>({ radius: '5', tolerance: '10', built: '', aspect: '', axis: '', sort: 'best' });
+  const [scope, setScope] = useState<Scope>(area ? 'area' : 'near');
+  const [ko, setKo] = useState<number>(kos[0]?.id ?? 0);
+  const [types, setTypes] = useState<LandType[]>([]);
+  const [listed, setListed] = useState(false);
+  const [pub, setPub] = useState(false);
+  const [res, setRes] = useState<Found | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (k: string) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const field = (k: string, label: string, ph = '') => (
+    <label className="label" key={k}>{label}<input inputMode="decimal" value={f[k] ?? ''} placeholder={ph || t('filters.any')} onChange={set(k)} /></label>
+  );
+  const go = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null); setRes(null);
+    const ideal = num(f.ideal ?? ''), tol = (num(f.tolerance) ?? 10) / 100;
+    const minA = num(f.minArea ?? ''), maxA = num(f.maxArea ?? '');
+    if (minA != null && maxA != null && minA > maxA) { setError(t('filters.minMax')); return; }
+    const amenities = Object.fromEntries(AMENITIES.map((k) => [k, num(f[`am_${k}`] ?? '')]).filter(([, v]) => v != null));
+    const body: Record<string, unknown> = {
+      minArea: ideal != null ? Math.round(ideal * (1 - tol)) : minA, maxArea: ideal != null ? Math.round(ideal * (1 + tol)) : maxA,
+      minWidth: num(f.minWidth ?? ''), minLength: num(f.minLength ?? ''), maxSlope: num(f.maxSlope ?? ''), maxRoadM: num(f.maxRoad ?? ''), maxCoastKm: num(f.maxCoast ?? ''),
+      maxPrice: num(f.maxPrice ?? ''), maxPricePerM2: num(f.maxPerM2 ?? ''), landTypes: types.length ? types : undefined,
+      built: f.built || undefined, aspect: f.aspect || undefined, axis: f.axis || undefined, listedOnly: listed || undefined, includePublic: pub || undefined,
+      amenities: Object.keys(amenities).length ? amenities : undefined, sort: f.sort, limit: 50,
+    };
+    const drive = num(f.drive ?? '');
+    if (scope === 'near' && near) body.near = { lng: near[0], lat: near[1], radiusM: (num(f.radius) ?? 5) * 1000 };
+    if (scope === 'view' && view) body.bbox = view;
+    if (scope === 'ko') body.koIds = [ko];
+    if (scope === 'area' && area) body.area = area;
+    if (drive != null && near) body.drive = { lng: near[0], lat: near[1], minutes: drive };
+    if (body.maxPricePerM2 != null) body.listedOnly = true;
+    setBusy(true);
+    try { setRes(await api<Found>('/api/parcels/find', { body })); } catch (err: any) { setError(err.message); } finally { setBusy(false); }
+  };
+  const reset = () => { setF({ radius: '5', tolerance: '10', built: '', aspect: '', axis: '', sort: 'best' }); setTypes([]); setListed(false); setPub(false); setRes(null); };
+  return (
+    <form className="smart filters" onSubmit={go}>
+      <fieldset>
+        <legend>{t('filters.where')}</legend>
+        <div className="seg" role="radiogroup">
+          {(['near', 'view', 'ko', 'area'] as Scope[]).map((s) => (
+            <button key={s} type="button" role="radio" aria-checked={scope === s} onClick={() => (s === 'area' && !area ? onDraw() : setScope(s))}>{t(`filters.scope.${s}` as any)}</button>
+          ))}
+        </div>
+        {scope === 'near' && <label className="label">{t('filters.radius')}<select value={f.radius} onChange={set('radius')}>{[1, 3, 5, 10, 25, 50].map((r) => <option key={r} value={r}>{r} km</option>)}</select></label>}
+        {scope === 'ko' && <label className="label">{t('search.ko')}<select value={ko} onChange={(e) => setKo(Number(e.target.value))}>{kos.map((k) => <option key={k.id} value={k.id}>{k.name.charAt(0) + k.name.slice(1).toLowerCase()}</option>)}</select></label>}
+        {scope === 'area' && area && <span className="hint">{t('filters.areaSet', { n: area.length })} <button type="button" className="link" onClick={onDraw}>{t('filters.redraw')}</button></span>}
+      </fieldset>
+      <fieldset>
+        <legend>{t('filters.size')}</legend>
+        <div className="grid2">
+          {field('ideal', t('filters.ideal'), '900')}
+          <label className="label">{t('filters.tolerance')}<select value={f.tolerance} onChange={set('tolerance')}>{[0, 5, 10, 20, 30, 50].map((v) => <option key={v} value={v}>± {v} %</option>)}</select></label>
+          {field('minArea', t('filters.minArea'))}
+          {field('maxArea', t('filters.maxArea'))}
+          {field('minWidth', t('filters.minWidth'))}
+          {field('minLength', t('filters.minLength'))}
+        </div>
+        <label className="label">{t('filters.axis')}<select value={f.axis} onChange={set('axis')}><option value="">{t('filters.any')}</option>{['EW', 'NESW', 'NS', 'NWSE'].map((a) => <option key={a} value={a}>{t(`filters.axis.${a}` as any)}</option>)}</select></label>
+      </fieldset>
+      <fieldset>
+        <legend>{t('filters.land')}</legend>
+        <div className="type-chips">
+          {LAND_TYPES.map((k) => (
+            <button key={k} type="button" aria-pressed={types.includes(k)} style={types.includes(k) ? landStyle(k) : undefined}
+              onClick={() => setTypes((x) => (x.includes(k) ? x.filter((y) => y !== k) : [...x, k]))}>{t(`land.${k}`)}</button>
+          ))}
+        </div>
+        <label className="label">{t('filters.built')}<select value={f.built} onChange={set('built')}><option value="">{t('filters.any')}</option><option value="empty">{t('smart.empty')}</option><option value="has">{t('smart.built')}</option></select></label>
+      </fieldset>
+      <fieldset>
+        <legend>{t('filters.terrain')}</legend>
+        <div className="grid2">
+          {field('maxSlope', t('filters.maxSlope'))}
+          <label className="label">{t('filters.aspect')}<select value={f.aspect} onChange={set('aspect')}><option value="">{t('filters.any')}</option>{['N', 'E', 'S', 'W'].map((a) => <option key={a} value={a}>{t(`dir.${a}` as any)}</option>)}</select></label>
+          {field('maxRoad', t('filters.maxRoad'))}
+          {field('maxCoast', t('filters.maxCoast'))}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>{t('filters.travel')}</legend>
+        {field('drive', t('filters.drive'))}
+        <div className="grid2">{AMENITIES.map((k) => field(`am_${k}`, t('filters.amenity', { what: t(`poi.${k}` as any) })))}</div>
+        <span className="hint">{t('filters.travelNote')}</span>
+        {DEMO && <p className="demo-note"><b>{t('demo.sample')}</b> {t('demo.sample.osm')}</p>}
+      </fieldset>
+      <fieldset>
+        <legend>{t('filters.price')}</legend>
+        <div className="grid2">{field('maxPrice', t('filters.maxPrice'))}{field('maxPerM2', t('filters.maxPerM2'))}</div>
+        <label className="check"><input type="checkbox" checked={listed} onChange={(e) => setListed(e.target.checked)} /> {t('smart.listed')}</label>
+        <label className="check"><input type="checkbox" checked={pub} onChange={(e) => setPub(e.target.checked)} /> {t('filters.public')}</label>
+        <span className="hint">{t('filters.publicNote')}</span>
+      </fieldset>
+      <label className="label">{t('filters.sort')}<select value={f.sort} onChange={set('sort')}>{['best', 'near', 'small', 'large', 'cheap'].map((k) => <option key={k} value={k}>{k === 'best' ? t('filters.sortBest') : t(`smart.sort.${k}` as any)}</option>)}</select></label>
+      <div className="row pair">
+        <button type="button" className="btn alt" onClick={reset}>{t('filters.reset')}</button>
+        <button className="btn" disabled={busy}>{busy ? t('common.loading') : t('filters.go')}</button>
+      </div>
+      <span className="hint">{t('filters.note')}</span>
+      {error && <div className="error">{error}</div>}
+      <Results res={res} onPick={onPick} onShow={onShow} />
+    </form>
+  );
+}
+
+function Results({ res, onPick, onShow }: { res: Found | null; onPick: (id: number) => void; onShow: (items: FoundParcel[]) => void }) {
+  const t = useT();
+  if (!res) return null;
+  return <>
+    <div className="row between results-head" role="status">
+      <b>{res.total === 0 ? t('smart.none') : t(res.capped ? 'smart.countMany' : 'smart.count', { n: res.total })}</b>
+      {res.items.length > 0 && <button type="button" className="btn" onClick={() => onShow(res.items)}><Icon name="map" size={18} />{t('filters.onMap')}</button>}
+    </div>
+    <FoundList items={res.items} onOpen={onPick} />
+  </>;
+}
+
+type Tab = 'words' | 'filters' | 'shape' | 'place';
+/** Pretraga: sve Ivanove mogućnosti na jednom mjestu. */
+export function SearchOverlay({ kos, near, view, area, start, onClose, onPick, onPlace, onShow, onDraw, onRadius }: {
+  kos: Ko[]; near?: [number, number]; view?: [number, number, number, number]; area: [number, number][] | null; start?: Tab;
+  onClose: () => void; onPick: (id: number) => void; onPlace: (lng: number, lat: number) => void;
+  onShow: (items: FoundParcel[]) => void; onDraw: () => void; onRadius: () => void;
+}) {
+  const t = useT();
+  const [tab, setTab] = useState<Tab>(start ?? (area ? 'filters' : 'words'));
   return (
     <section className="overlay" role="dialog" aria-modal="true" aria-label={t('search.title')}>
       <div className="overlay-head">
         <button onClick={onClose} aria-label={t('common.back')} className="sq"><Icon name="back" /></button>
         <div className="t"><h1>{t('search.title')}</h1></div>
       </div>
+      <div className="search-tabs" role="tablist">
+        {(['words', 'filters', 'shape', 'place'] as Tab[]).map((k) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{t(`search.tab.${k}` as any)}</button>
+        ))}
+      </div>
       <div className="overlay-body">
-        <SmartFinder kos={kos} near={near} onPick={onPick} />
-        {sketch ? <ShapeSketch near={near} onPick={onPick} /> : <button className="btn alt" onClick={() => setSketch(true)}><Icon name="area" size={20} />{t('sketch.title')}</button>}
-        <h2 className="or">{t('address.orAddress')}</h2>
-        <AddressFinder near={near} onPick={(h) => onPlace(h.lng, h.lat)} />
-        <h2 className="or">{t('address.orParcel')}</h2>
-        <ParcelFinder kos={kos} onPick={(h) => onPick(h.id)} />
+        {tab === 'words' && <SmartFinder kos={kos} near={near} onPick={onPick} />}
+        {tab === 'filters' && <FilterFinder kos={kos} near={near} view={view} area={area} onPick={onPick} onShow={onShow} onDraw={onDraw} />}
+        {tab === 'shape' && <ShapeSketch near={near} onPick={onPick} />}
+        {tab === 'place' && <>
+          <AddressFinder near={near} onPick={(h) => onPlace(h.lng, h.lat)} />
+          <h2 className="or">{t('address.orParcel')}</h2>
+          <ParcelFinder kos={kos} onPick={(h) => onPick(h.id)} />
+        </>}
+        <div className="search-map-tools">
+          <b>{t('search.onMap')}</b>
+          <div className="row pair">
+            <button className="btn alt" onClick={onRadius}><Icon name="radius" size={20} />{t('radius.title')}</button>
+            <button className="btn alt" onClick={onDraw}><Icon name="area" size={20} />{t('map.draw')}</button>
+          </div>
+        </div>
       </div>
     </section>
   );

@@ -14,7 +14,7 @@ const BASE = import.meta.env.BASE_URL;
 const KEY = 'zemljica.demo.v5';
 const CONFIRM_DAYS = 30;
 
-type Feature = GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon, { id: number; broj: string; ko: number; a: number; use: string; lu: [string, number][]; sl?: number | null; asp?: number | null; h?: [number, number] | null }>;
+type Feature = GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon, { id: number; broj: string; ko: number; a: number; use: string; lu: [string, number][]; sl?: number | null; asp?: number | null; h?: [number, number] | null; w?: number; l?: number; ax?: string; rd?: number | null; sea?: number | null }>;
 type BFeature = GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon, { use: string | null }>;
 interface Ko { id: number; name: string; data_updated: string | null; west: number; south: number; east: number; north: number; parcels: number }
 interface Example { id: string; kind: 'kuca' | 'zemljiste'; title: string; description: string; price_eur: number; owner_name: string; owner_quote: string; notes: Note[]; photo: string | null; parcel_ids: number[]; story?: StoryItem[]; day?: DayNotes | null; land_type: LandType; sides?: string[] }
@@ -39,6 +39,18 @@ interface Notif { id: string; user_id: string; kind: string; title: string; list
 interface State { users: User[]; listings: L[]; convs: Conv[]; msgs: Msg[]; favs: Record<string, number[]>; interests: Record<string, string[]>; searches: Search[]; notifs: Notif[]; market?: Market; publicParcels?: { parcel_id: number; note: string | null; added_at: string }[]; leads?: DemoLead[] }
 
 type DemoLead = Omit<Lead, 'link_active' | 'broj' | 'ko_name' | 'ko_id' | 'parcel_geom'> & { user_id: string; token: string | null };
+
+/** PROBNE točke sadržaja za pregled (izmišljene, iz središta odabranih izgrađenih čestica); prava aplikacija ih uvozi iz OpenStreetMapa. */
+let probe: Promise<{ kind: string; c: [number, number]; name: string }[]> | null = null;
+function probePois() {
+  probe ??= load().then(({ list }) => {
+    const built = list.filter((f) => /^(KUĆA|DVORIŠTE|ZGRADA|STAMBENA)/.test(f.properties.use) && f.properties.a > 400);
+    const every: Record<string, number> = { school: 211, kindergarten: 173, shop: 97, pharmacy: 263, hospital: 4001 };
+    return Object.entries(every).flatMap(([kind, n]) => built.filter((f) => f.properties.id % n === 7 % n).slice(0, 12)
+      .map((f, i) => ({ kind, c: labelPoint(f.geometry) as [number, number], name: `Probni podatak ${i + 1}` })));
+  });
+  return probe;
+}
 
 // ---------- statični podaci ----------
 let data: Promise<{ parcels: Map<number, Feature>; list: Feature[]; buildings: BFeature[]; kos: Ko[]; examples: Example[] }> | null = null;
@@ -358,7 +370,21 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     return out({ ids: s.favs[u.id] });
   }
   // demo nema adresni registar (DGU INSPIRE adrese uvozi pravi poslužitelj)
-  if (P === '/api/addresses') return out([]);
+  if (P === '/api/addresses') {
+    // PROBNE adrese (izmišljena "Probna ulica" uz stvarne kuće), da se tražilica adresa može isprobati
+    const { list, kos } = await load();
+    const fold = (x: string) => x.toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const words = fold(qp.get('q') ?? '').split(/[\s,]+/).filter(Boolean);
+    if (!words.length) return out([]);
+    const houses = list.filter((f) => /^(KUĆA|DVORIŠTE|ZGRADA|STAMBENA)/.test(f.properties.use)).slice(0, 400);
+    const hits = houses.map((f, i) => {
+      const town = kos.find((k) => k.id === f.properties.ko)?.name ?? '';
+      const t = town.charAt(0) + town.slice(1).toLowerCase();
+      const c = labelPoint(f.geometry);
+      return { id: f.properties.id, label: `Probna ulica ${i + 1}, ${t}`, town: t, lng: c[0], lat: c[1] };
+    }).filter((h) => words.every((w) => fold(h.label).split(/[\s,]+/).some((x) => x.startsWith(w))));
+    return out(hits.slice(0, 8));
+  }
   if (P === '/api/public-assets') return out({ source: null, snapshot: null, operator: (s.publicParcels ?? []).length });
   if (P === '/api/admin/public-parcels') {
     needMe(s);
@@ -533,7 +559,18 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     const pr = f.properties;
     return out({ terrain: pr.sl == null ? null : { slope_pct: pr.sl, aspect_deg: pr.asp ?? null, elev_min: pr.h?.[0] ?? 0, elev_max: pr.h?.[1] ?? 0 }, source: 'Mapzen Terrain Tiles' });
   }
-  if ((m = P.match(/^\/api\/parcels\/(\d+)\/nearby$/))) return out({ as_of: null, items: [] });
+  if ((m = P.match(/^\/api\/parcels\/(\d+)\/nearby$/))) {
+    // PROBNI sadržaji (izmišljene točke), da se okolica može isprobati
+    const f = (await load()).parcels.get(Number(m[1]));
+    if (!f) throw err(404, 'Čestica nije pronađena');
+    const c = labelPoint(f.geometry) as [number, number];
+    const pois = await probePois();
+    const items = ['school', 'kindergarten', 'shop', 'pharmacy', 'hospital'].map((kind) => {
+      const best = pois.filter((x) => x.kind === kind).map((x) => ({ ...x, d: distance(c, x.c) })).sort((a, b) => a.d - b.d)[0];
+      return best ? { kind, name: best.name, distance_m: Math.round(best.d) } : null;
+    }).filter(Boolean);
+    return out({ as_of: 'probni podaci', items });
+  }
   if ((m = P.match(/^\/api\/parcels\/(\d+)\/plans$/))) {
     const f = (await load()).parcels.get(Number(m[1]));
     if (!f) throw err(404, 'Čestica nije pronađena');
@@ -564,8 +601,10 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       target = variants(maskOf(local(f)));
     } else if (q.shape?.length >= 3) target = variants(maskOf([[[...q.shape, q.shape[0]]]]));
     const near = q.near ?? (q.drive ? { lng: q.drive.lng, lat: q.drive.lat, radiusM: q.drive.minutes * 1750 } : null);
-    if (!near && !q.koIds?.length) throw err(400, 'Odaberi mjesto, katastarsku općinu ili dio karte');
-    if (q.drive || q.amenities && Object.keys(q.amenities).length) throw err(400, 'U pregledu nema podataka o cestama i sadržajima (OpenStreetMap).');
+    if (!near && !q.koIds?.length && !q.bbox && !q.area) throw err(400, 'Odaberi mjesto, katastarsku općinu ili dio karte');
+    // OpenStreetMap u pregledu nema: PROBNE točke sadržaja i vrijeme vožnje iz zračne udaljenosti
+    const pois = q.amenities ? await probePois() : null;
+    const ring = q.area ? [...q.area, q.area[0]] as [number, number][] : null;
     const ASP: Record<string, [number, number]> = { N: [315, 45], E: [45, 135], S: [135, 225], W: [225, 315] };
     const live = s.listings.filter(isLive);
     let items = list.filter((f) => {
@@ -583,6 +622,19 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       const l = live.find((x) => x.parcel_ids.includes(pr.id));
       if ((q.listedOnly || q.maxPrice != null) && !l) return false;
       if (q.maxPrice != null && l!.price_eur > q.maxPrice) return false;
+      if (q.maxPricePerM2 != null && (!l || l.price_eur / pr.a > q.maxPricePerM2)) return false;
+      if (q.minWidth != null && !((pr.w ?? 0) >= q.minWidth)) return false;
+      if (q.minLength != null && !((pr.l ?? 0) >= q.minLength)) return false;
+      if (q.axis && pr.ax !== q.axis) return false;
+      if (q.maxRoadM != null && !(pr.rd != null && pr.rd <= q.maxRoadM)) return false;
+      if (q.maxCoastKm != null && !(pr.sea != null && pr.sea <= q.maxCoastKm)) return false;
+      if (!q.includePublic && publicDemo(s, f)) return false;
+      const c = labelPoint(f.geometry) as [number, number];
+      if (q.bbox && !(c[0] >= q.bbox[0] && c[0] <= q.bbox[2] && c[1] >= q.bbox[1] && c[1] <= q.bbox[3])) return false;
+      if (ring && !contains(ring as any, c[0], c[1])) return false;
+      if (pois) for (const [kind, km] of Object.entries(q.amenities as Record<string, number>)) {
+        if (!pois.filter((p) => p.kind === kind).some((p) => distance(c, p.c) <= km * 1000)) return false;
+      }
       return true;
     }).map((f) => {
       const c = labelPoint(f.geometry) as [number, number];
@@ -590,8 +642,11 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       const built = /^(KUĆA|DVORIŠTE|ZGRADA|STAMBENA)/.test(f.properties.use);
       return { f, id: f.properties.id, broj: f.properties.broj, area_m2: f.properties.a, ko: f.properties.ko, ko_name: '', use: f.properties.use || null,
         land_type: landTypeFor(built ? 'kuca' : 'zemljiste', f.properties.use), built, lng: c[0], lat: c[1], slope_pct: f.properties.sl ?? null, aspect_deg: f.properties.asp ?? null,
-        distance_m: near ? Math.round(distance(c, [near.lng, near.lat])) : null, listing: l ? { id: l.id, title: l.title, price_eur: l.price_eur } : null, score: undefined as number | undefined };
-    }).filter((x) => !near || x.distance_m! <= near.radiusM);
+        distance_m: near ? Math.round(distance(c, [near.lng, near.lat])) : null, listing: l ? { id: l.id, title: l.title, price_eur: l.price_eur } : null, score: undefined as number | undefined,
+        width_m: f.properties.w ?? null, length_m: f.properties.l ?? null, axis: f.properties.ax ?? null,
+        // PROBNO: vožnja ~45 km/h po cestama koje su oko 1,3 puta dulje od zračne crte
+        minutes: q.drive ? Math.round((distance(c, [q.drive.lng, q.drive.lat]) * 1.3) / 750) : undefined };
+    }).filter((x) => (!near || x.distance_m! <= near.radiusM) && (!q.drive || x.minutes! <= q.drive.minutes));
     if (target) {
       for (const x of items) x.score = Math.round(similarity(target, maskOf(local(x.f))) * 100);
       items = items.filter((x) => x.score! >= (q.shapeThreshold ?? 0.7) * 100).sort((a, c) => c.score! - a.score!);

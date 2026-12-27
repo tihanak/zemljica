@@ -76,6 +76,17 @@ const Find = z.object({
   maxSlope: z.number().min(0).max(100).optional(),
   aspect: z.enum(['N', 'E', 'S', 'W']).optional(),
   maxPrice: z.number().min(0).optional(),
+  /** Ivanovi filtri: cijena po m², dimenzije okvira, udaljenost od puta i mora, smjer dulje osi */
+  maxPricePerM2: z.number().min(0).optional(),
+  minWidth: z.number().min(0).max(5000).optional(),
+  minLength: z.number().min(0).max(5000).optional(),
+  maxRoadM: z.number().min(0).max(5000).optional(),
+  maxCoastKm: z.number().min(0).max(300).optional(),
+  axis: z.enum(['EW', 'NESW', 'NS', 'NWSE']).optional(),
+  /** nacrtano područje pretrage (prsten lng, lat) */
+  area: z.array(z.tuple([z.number(), z.number()])).min(3).max(200).optional(),
+  /** državna imovina (SRDI i ručno isključene) se ne nudi; isključivanje se može ugasiti */
+  includePublic: z.boolean().optional(),
   listedOnly: z.boolean().optional(),
   drive: z.object({ lng: z.number(), lat: z.number(), minutes: z.number().min(1).max(60) }).optional(),
   amenities: z.object(Object.fromEntries(POI_KINDS.map((k) => [k, z.number().min(0.1).max(60).optional()])) as Record<(typeof POI_KINDS)[number], z.ZodOptional<z.ZodNumber>>).optional(),
@@ -169,6 +180,35 @@ export async function insightRoutes(app: FastifyInstance) {
 }
 
 /** Pretraga čestica po kriterijima (pametna pretraga i slični oblici). */
+let coastReady: Promise<void> | null = null;
+/** Obala (Natural Earth) u bazu pri prvoj pretrazi po udaljenosti od mora, u komadima radi indeksa. */
+export function ensureCoast() {
+  coastReady ??= (async () => {
+    const n = await one<{ n: number }>('SELECT count(*)::int AS n FROM coastline');
+    if (n!.n) return;
+    const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data/coast-hr.json');
+    const { lines } = JSON.parse(readFileSync(file, 'utf8')) as { lines: [number, number][][] };
+    const parts: string[] = [];
+    for (const l of lines) for (let i = 0; i < l.length - 1; i += 15) parts.push(`LINESTRING(${l.slice(i, i + 16).map((c) => c.join(' ')).join(', ')})`);
+    await q('INSERT INTO coastline (geom) SELECT ST_GeomFromText(w, 4326) FROM unnest($1::text[]) AS w', [parts]);
+  })().catch((e) => { coastReady = null; throw e; });
+  return coastReady;
+}
+
+export const DIMS_SQL = (g: string) => `(
+       SELECT least(a, c) AS w, greatest(a, c) AS l,
+              (ARRAY['EW', 'NESW', 'NS', 'NWSE'])[1 + floor(((CASE WHEN a >= c THEN ang1 ELSE ang2 END) + 22.5)::numeric % 180 / 45)::int] AS axis
+       FROM (SELECT ST_Distance(ST_PointN(r, 1), ST_PointN(r, 2)) AS a, ST_Distance(ST_PointN(r, 2), ST_PointN(r, 3)) AS c,
+                    (degrees(atan2(ST_Y(ST_PointN(r, 2)) - ST_Y(ST_PointN(r, 1)), ST_X(ST_PointN(r, 2)) - ST_X(ST_PointN(r, 1)))) + 360)::numeric % 180 AS ang1,
+                    (degrees(atan2(ST_Y(ST_PointN(r, 3)) - ST_Y(ST_PointN(r, 2)), ST_X(ST_PointN(r, 3)) - ST_X(ST_PointN(r, 2)))) + 360)::numeric % 180 AS ang2
+             FROM (SELECT ST_ExteriorRing(ST_OrientedEnvelope(ST_Transform(${g}, 3765))) AS r) e) s)`;
+/** Okvir najmanje površine u HTRS96/TM: širina, duljina i smjer dulje osi (0° = istok-zapad). */
+async function dimsOf(ids: number[]) {
+  if (!ids.length) return new Map<number, { w: number; l: number; axis: string }>();
+  const rows = await q<{ id: number; w: number; l: number; axis: string }>(`SELECT p.id, d.* FROM parcel p CROSS JOIN LATERAL ${DIMS_SQL('p.geom')} d WHERE p.id = ANY($1::bigint[])`, [ids]);
+  return new Map(rows.map((r) => [Number(r.id), r]));
+}
+
 export async function find(f: FindQuery, similar?: { similarTo: number; radiusM: number; tolerance: number }) {
   const params: unknown[] = [];
   const P = (v: unknown) => { params.push(v); return `$${params.length}`; };
@@ -181,7 +221,7 @@ export async function find(f: FindQuery, similar?: { similarTo: number; radiusM:
     where.push(`p.id <> ${P(similar.similarTo)}`);
   }
   const near = f.near ?? (f.drive ? { lng: f.drive.lng, lat: f.drive.lat, radiusM: f.drive.minutes * 1750 } : undefined);
-  if (!near && !f.koIds?.length && !f.bbox) throw badRequest('Odaberi mjesto, katastarsku općinu ili dio karte');
+  if (!near && !f.koIds?.length && !f.bbox && !f.area) throw badRequest('Odaberi mjesto, katastarsku općinu ili dio karte');
   if (near) {
     const pt = `ST_SetSRID(ST_MakePoint(${P(near.lng)}, ${P(near.lat)}), 4326)`;
     const r = P(near.radiusM);
@@ -190,6 +230,29 @@ export async function find(f: FindQuery, similar?: { similarTo: number; radiusM:
   }
   if (f.koIds?.length) where.push(`p.ko_id = ANY(${P(f.koIds)}::int[])`);
   if (f.bbox) where.push(`p.geom && ST_MakeEnvelope(${P(f.bbox[0])}, ${P(f.bbox[1])}, ${P(f.bbox[2])}, ${P(f.bbox[3])}, 4326)`);
+  if (f.area) {
+    const ring = [...f.area, f.area[0]].map(([x, y]) => `${Number(x)} ${Number(y)}`).join(', ');
+    const poly = `ST_GeomFromText(${P(`POLYGON((${ring}))`)}, 4326)`;
+    where.push(`p.geom && ${poly}`, `ST_Intersects(ST_PointOnSurface(p.geom), ${poly})`);
+  }
+  if (!f.includePublic) where.push('NOT EXISTS (SELECT 1 FROM public_parcel pp WHERE pp.parcel_id = p.id)');
+  if (f.minWidth != null) where.push(`d.w >= ${P(f.minWidth)}`);
+  if (f.minLength != null) where.push(`d.l >= ${P(f.minLength)}`);
+  if (f.axis) where.push(`d.axis = ${P(f.axis)}`);
+  if (f.maxPricePerM2 != null) where.push(`l.price_eur / nullif(p.area_m2, 0) <= ${P(f.maxPricePerM2)}`);
+  if (f.maxRoadM != null) {
+    const m = P(f.maxRoadM);
+    // brzi filtar u stupnjevima (1° dužine je u Hrvatskoj najmanje oko 75 km), zatim točno u metrima
+    where.push(`EXISTS (SELECT 1 FROM parcel r WHERE ST_DWithin(r.geom, p.geom, ${m}::float8 / 75000.0) AND r.id <> p.id
+                AND coalesce(r.land_use->0->>'name', '') ~ '(PUT|CESTA|ULICA|AUTOCESTA|TRG)'
+                AND ST_Distance(ST_Transform(r.geom, 3765), ST_Transform(p.geom, 3765)) <= ${m})`);
+  }
+  if (f.maxCoastKm != null) {
+    await ensureCoast();
+    const km = P(f.maxCoastKm);
+    where.push(`EXISTS (SELECT 1 FROM coastline c WHERE c.geom && ST_Expand(ST_PointOnSurface(p.geom), ${km}::float8 / 75.0)
+                AND ST_DWithin(c.geom::geography, ST_PointOnSurface(p.geom)::geography, ${km}::float8 * 1000))`);
+  }
   if (f.minArea != null) where.push(`p.area_m2 >= ${P(f.minArea)}`);
   if (f.maxArea != null) where.push(`p.area_m2 <= ${P(f.maxArea)}`);
   if (f.landTypes?.length) where.push(`land_type_for(CASE WHEN b.has THEN 'kuca' ELSE 'zemljiste' END, p.land_use->0->>'name') = ANY(${P(f.landTypes)}::text[])`);
@@ -207,17 +270,21 @@ export async function find(f: FindQuery, similar?: { similarTo: number; radiusM:
     where.push(`EXISTS (SELECT 1 FROM poi x WHERE x.kind = ${P(kind)} AND x.geom && ST_Expand(ST_PointOnSurface(p.geom), ${P(km)}::float8 / 75.0)
                 AND ST_DWithin(x.geom::geography, ST_PointOnSurface(p.geom)::geography, ${P(km)}::float8 * 1000))`);
   }
+  const needDims = f.minWidth != null || f.minLength != null || f.axis != null;
+  // dimenzije se računaju za sve kandidate samo kad se po njima filtrira; inače samo za prikazane
+  const dimsJoin = needDims ? `CROSS JOIN LATERAL ${DIMS_SQL('p.geom')} d` : 'CROSS JOIN LATERAL (SELECT NULL::float8 AS w, NULL::float8 AS l, NULL::text AS axis) d';
   const order = { best: `(l.id IS NULL), ${distance} NULLS LAST, p.area_m2 DESC`, small: 'p.area_m2', large: 'p.area_m2 DESC', near: `${distance} NULLS LAST`, cheap: 'l.price_eur NULLS LAST, p.area_m2 DESC' }[f.sort];
   const rows = await q<any>(
     `SELECT p.id, p.broj, p.area_m2, k.name AS ko_name, p.land_use->0->>'name' AS use,
             land_type_for(CASE WHEN b.has THEN 'kuca' ELSE 'zemljiste' END, p.land_use->0->>'name') AS land_type, b.has AS built,
             ST_X(ST_PointOnSurface(p.geom)) AS lng, ST_Y(ST_PointOnSurface(p.geom)) AS lat,
-            t.slope_pct, t.aspect_deg, round(${distance})::int AS distance_m,
+            t.slope_pct, t.aspect_deg, round(${distance})::int AS distance_m, round(d.w::numeric, 1)::float8 AS width_m, round(d.l::numeric, 1)::float8 AS length_m, d.axis,
             CASE WHEN l.id IS NULL THEN NULL ELSE json_build_object('id', l.id, 'title', l.title, 'price_eur', l.price_eur) END AS listing
      FROM parcel p
      JOIN cadastral_municipality k ON k.id = p.ko_id
      LEFT JOIN parcel_terrain t ON t.parcel_id = p.id
      LEFT JOIN LATERAL (SELECT ll.id, ll.title, ll.price_eur FROM listing_parcel lp JOIN live_listing ll ON ll.id = lp.listing_id WHERE lp.parcel_id = p.id LIMIT 1) l ON true
+     ${dimsJoin}
      CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM building bd WHERE bd.geom && p.geom AND ST_Intersects(ST_PointOnSurface(bd.geom), p.geom)) AS has) b
      WHERE ${where.join(' AND ')}
      ORDER BY ${order}
@@ -241,5 +308,10 @@ export async function find(f: FindQuery, similar?: { similarTo: number; radiusM:
     for (const r of items) r.score = Math.round(similarity(target, maskOf(polysOf(byId.get(r.id)))) * 100);
     items = items.filter((r) => r.score >= f.shapeThreshold * 100).sort((a, b) => b.score - a.score);
   }
-  return { total: items.length, capped, items: items.slice(f.offset, f.offset + f.limit) };
+  const page = items.slice(f.offset, f.offset + f.limit);
+  if (!needDims) {
+    const dims = await dimsOf(page.map((r) => r.id));
+    for (const r of page) { const d = dims.get(Number(r.id)); if (d) Object.assign(r, { width_m: Math.round(d.w * 10) / 10, length_m: Math.round(d.l * 10) / 10, axis: d.axis }); }
+  }
+  return { total: items.length, capped, items: page };
 }

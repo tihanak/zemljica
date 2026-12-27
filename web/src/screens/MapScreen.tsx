@@ -18,6 +18,7 @@ import { TopBar } from '../components/TopBar';
 import { PaintSheet, ParcelSheet } from './ParcelSheet';
 import { ParcelDetail, type DetailStep } from './ParcelDetail';
 import { SearchOverlay } from './SearchOverlay';
+import type { FoundParcel } from '../components/ParcelInsights';
 import { RadiusBar } from '../components/RadiusSearch';
 import { circle } from '../lib/explore';
 import { AREA_KEY } from './MarketScreen';
@@ -59,6 +60,9 @@ export function MapScreen({ active }: { active: boolean }) {
   const [detail, setDetail] = useState<DetailStep | null>(null);
   const [paint, setPaint] = useState<LandType | null>(null);
   const [search, setSearch] = useState(false);
+  const [searchTab, setSearchTab] = useState<'words' | 'filters' | 'shape' | 'place' | undefined>(undefined);
+  const [found, setFound] = useState<FoundParcel[] | null>(null);
+  const [drawForSearch, setDrawForSearch] = useState(false);
   const [gpsOn, setGpsOn] = useState(false);
   const cfg = useConfig();
   const { me } = useSession();
@@ -153,7 +157,7 @@ export function MapScreen({ active }: { active: boolean }) {
       attributionControl: false,
       style: {
         version: 8,
-        sources: { ...sources, sale: { type: 'geojson', data: EMPTY }, marks: { type: 'geojson', data: EMPTY }, sel: { type: 'geojson', data: EMPTY }, me: { type: 'geojson', data: EMPTY }, area: { type: 'geojson', data: EMPTY }, radius: { type: 'geojson', data: EMPTY }, demand: { type: 'geojson', data: EMPTY }, leads: { type: 'geojson', data: EMPTY }, si: { type: 'geojson', data: EMPTY }, offline: { type: 'geojson', data: EMPTY } },
+        sources: { ...sources, sale: { type: 'geojson', data: EMPTY }, marks: { type: 'geojson', data: EMPTY }, sel: { type: 'geojson', data: EMPTY }, me: { type: 'geojson', data: EMPTY }, area: { type: 'geojson', data: EMPTY }, radius: { type: 'geojson', data: EMPTY }, demand: { type: 'geojson', data: EMPTY }, found: { type: 'geojson', data: EMPTY }, leads: { type: 'geojson', data: EMPTY }, si: { type: 'geojson', data: EMPTY }, offline: { type: 'geojson', data: EMPTY } },
         layers: [
           { id: 'bg', type: 'background', paint: { 'background-color': C.road } },
           ...(brand.basemap ? [{ id: 'base', type: 'raster' as const, source: 'base', paint: { 'raster-opacity': 0.5, 'raster-saturation': -0.6 } }] : []),
@@ -186,6 +190,7 @@ export function MapScreen({ active }: { active: boolean }) {
           { id: 'radius-fill', type: 'fill', source: 'radius', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': C.ink, 'fill-opacity': 0.06 } },
           { id: 'radius-line', type: 'line', source: 'radius', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'line-color': C.ink, 'line-width': 2.5 } },
           { id: 'radius-dot', type: 'circle', source: 'radius', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': C.ink, 'circle-stroke-color': C.white, 'circle-stroke-width': 2 } },
+          { id: 'found-dot', type: 'circle', source: 'found', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 5, 17, 9], 'circle-color': '#ffd23f', 'circle-stroke-color': C.ink, 'circle-stroke-width': 2.5 } },
           { id: 'leads-line', type: 'line', source: 'leads', filter: ['!=', ['geometry-type'], 'Point'], paint: { 'line-color': C.alert, 'line-width': 3, 'line-dasharray': [1.5, 1] } },
           { id: 'leads-dot', type: 'circle', source: 'leads', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 9, 'circle-color': C.alert, 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
           { id: 'me-dot', type: 'circle', source: 'me', paint: { 'circle-radius': 8, 'circle-color': C.ink, 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
@@ -440,7 +445,23 @@ export function MapScreen({ active }: { active: boolean }) {
   }, [kos, t]);
 
   const startDraw = () => { setSel(null); setPts([]); setDrawing(true); setPanel(null); };
-  const finishDraw = () => { if (pts.length >= 3) setArea(pts); setDrawing(false); setPts([]); };
+  const finishDraw = () => {
+    if (pts.length >= 3) setArea(pts);
+    setDrawing(false); setPts([]);
+    // crtanje pokrenuto iz pretrage: vrati se u filtre s nacrtanim područjem
+    if (drawForSearch) { setDrawForSearch(false); if (pts.length >= 3) { setSearchTab('filters'); setSearch(true); } }
+  };
+  /** Rezultati pretrage na karti: žute točke i okvir oko svih. */
+  const showFound = (items: FoundParcel[]) => {
+    setSearch(false); setFound(items); setSel(null);
+    const m = map.current;
+    if (!m || !items.length) return;
+    onStyle(m, () => (m.getSource('found') as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: items.map((x) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [x.lng, x.lat] }, properties: { id: x.id } })) }));
+    const xs = items.map((x) => x.lng), ys = items.map((x) => x.lat);
+    m.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: 150, bottom: 120, left: 40, right: 70 }, maxZoom: 17, duration: 500 });
+  };
+  const clearFound = () => { setFound(null); const m = map.current; if (m) onStyle(m, () => (m.getSource('found') as GeoJSONSource | undefined)?.setData(EMPTY)); };
+  const viewBox = (): [number, number, number, number] | undefined => { const b = map.current?.getBounds(); return b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : undefined; };
   const koForOffline = sel ? kos.find((k) => k.id === sel.ko_id) : koHere;
   const dataDate = kos.map((k) => k.data_updated).filter(Boolean).sort().pop();
   const place = koHere && center.zoom >= 15 ? titleCase(koHere.name) : t('map.region');
@@ -459,9 +480,12 @@ export function MapScreen({ active }: { active: boolean }) {
         <div ref={box} className="map" role="application" aria-label="Katastarska karta" />
 
         {!sel && (
-          <div className="where" role="status">
+          <div className="where">
             <h1>{selling ? t('map.pickMine') : place}</h1>
-            <p>{notice ?? (center.zoom < MIN_PARCEL_ZOOM ? t('map.zoomIn') : selling ? t('map.pickMineText') : group ? `${countText(visible.length)}, ${groupName(group).toLowerCase()}` : countText(onMap.length))}</p>
+            {!selling && <button className="map-search" onClick={() => { setSearchTab(undefined); setSearch(true); }}>
+              <Icon name="search" size={22} /><span>{t('search.bar')}</span><small>{t('search.barFilters')}</small>
+            </button>}
+            <p role="status">{notice ?? (center.zoom < MIN_PARCEL_ZOOM ? t('map.zoomIn') : selling ? t('map.pickMineText') : group ? `${countText(visible.length)}, ${groupName(group).toLowerCase()}` : countText(onMap.length))}</p>
           </div>
         )}
         {!sel && (
@@ -470,6 +494,13 @@ export function MapScreen({ active }: { active: boolean }) {
             {!selling && <button className="sq white" aria-label={t('radius.title')} title={t('radius.title')} aria-pressed={!!radius} onClick={toggleRadius}><Icon name="radius" /></button>}
             {!selling && <button className="sq white" aria-label={t('map.draw')} title={t('map.draw')} aria-pressed={drawing || !!area} onClick={startDraw}><Icon name="area" /></button>}
             <button className="sq white" aria-label={t('map.layers')} title={t('map.layers')} aria-pressed={panel === 'layers'} onClick={() => setPanel('layers')}><Icon name="layers" /></button>
+          </div>
+        )}
+        {found && !sel && !drawing && (
+          <div className="found-bar" role="status">
+            <span><b>{t('filters.foundOnMap', { n: found.length })}</b></span>
+            <button className="btn alt" onClick={() => { setSearchTab('filters'); setSearch(true); }}>{t('filters.back')}</button>
+            <button className="ib" aria-label={t('filters.clear')} onClick={clearFound}><Icon name="close" /></button>
           </div>
         )}
         {offlineMode && <div className="offline-badge" role="status"><Icon name="offline" size={16} />{t('layers.offlineOn')}</div>}
@@ -604,6 +635,9 @@ export function MapScreen({ active }: { active: boolean }) {
       )}
       {detail && sel?.listing && <ParcelDetail parcel={sel} start={detail} onClose={() => setDetail(null)} />}
       {search && <SearchOverlay kos={kos} near={map.current ? map.current.getCenter().toArray() as [number, number] : undefined}
+        view={viewBox()} area={area} start={searchTab} onShow={showFound}
+        onDraw={() => { setSearch(false); setDrawForSearch(true); startDraw(); }}
+        onRadius={() => { setSearch(false); if (!radius) toggleRadius(); }}
         onClose={() => setSearch(false)} onPick={(id) => { setSearch(false); select({ id }, true); }}
         onPlace={(lng, lat) => { setSearch(false); map.current?.flyTo({ center: [lng, lat], zoom: 18, duration: 600 }); select({ lng, lat }); }} />}
     </div>
