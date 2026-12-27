@@ -1,3 +1,7 @@
+import type { Lang } from './i18n/locale';
+const HOME = { color: '#D4342C', text: '#FFFFFF', mark: '#D4342C' } as const;
+const WORK = { color: '#2B5FA8', text: '#FFFFFF', mark: '#2B5FA8' } as const;
+
 /**
  * Brend na jednom mjestu: ime, boje, fontovi, početni prikaz karte.
  * Smjer "Polja": boja govori kakva je zemlja. Oglas, poruka i oznaka na karti preuzimaju
@@ -7,8 +11,9 @@
  */
 export const brand = {
   name: 'zemljica',
-  byline: 'by Landkin',
   slogan: 'Stavi šapu na svoju zemljicu',
+  /** Engleska verzija ima svoje ime i slogan; natpisi su u public/logo/*-en.svg. */
+  english: { name: 'Kinland', slogan: 'Get your paws on your land' },
   tagline: 'Zemljice na prodaju izravno od provjerenih vlasnika',
   colors: {
     ink: '#12222E',    // tekst, glavni gumb, obrub odabrane čestice
@@ -24,7 +29,7 @@ export const brand = {
     sea: '#BAD8E4',    // voda na karti
     alert: '#D4342C',
   },
-  /** Vrste zemlje: boja plohe, boja teksta na njoj i boja uzorka (redovi loze, krošnje, brazde). */
+  /** Vrste zemlje i nekretnina: boja plohe, boja teksta na njoj i boja uzorka (redovi loze, krošnje, brazde). */
   land: {
     maslinik: { color: '#A9BF3A', text: '#12222E', mark: '#8DA325' },
     vocnjak: { color: '#A9BF3A', text: '#12222E', mark: '#8DA325' },
@@ -32,7 +37,9 @@ export const brand = {
     oranica: { color: '#FFC91F', text: '#12222E', mark: '#E6AE00' },
     livada: { color: '#3DBB74', text: '#12222E', mark: '#25985A' },
     suma: { color: '#0F6A50', text: '#FFFFFF', mark: '#23836A' },
-    kuca: { color: '#D4342C', text: '#FFFFFF', mark: '#D4342C' },
+    // nekretnine imaju samo dvije boje: crvena je dom, plava je posao i parkiranje
+    kuca: HOME, stan: HOME, vikendica: HOME, stara: HOME, imanje: HOME,
+    poslovni: WORK, hala: WORK, turizam: WORK, zgrada: WORK, garaza: WORK,
   },
   fonts: {
     sans: "'Sofia Sans', system-ui, sans-serif",
@@ -52,5 +59,11 @@ export function applyBrand() {
   for (const [k, v] of Object.entries(brand.colors)) r.setProperty(`--${k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase())}`, v);
   r.setProperty('--font-sans', brand.fonts.sans);
   r.setProperty('--font-display', brand.fonts.display);
-  document.title = `${brand.name} ${brand.byline}`;
+}
+
+/** Ime i slogan na jeziku aplikacije. */
+export const nameIn = (lang: Lang) => (lang === 'en' ? brand.english : brand);
+export function applyLang(lang: Lang) {
+  document.documentElement.lang = lang;
+  document.title = nameIn(lang).name;
 }

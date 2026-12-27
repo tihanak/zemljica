@@ -47,7 +47,7 @@ export async function adminRoutes(app: FastifyInstance) {
     if (!approve && !note) throw badRequest('Upiši razlog odbijanja');
     if (approve) {
       const parcels = (await q<{ parcel_id: number }>('SELECT parcel_id FROM listing_parcel WHERE listing_id = $1', [id])).map((r) => r.parcel_id);
-      const taken = await parcelTaken(parcels, id);
+      const taken = await parcelTaken(parcels, l.deal, id, l.unit_label);
       if (taken) throw badRequest(`Čestica ${taken} već ima aktivan oglas drugog vlasnika`);
     }
     await q(

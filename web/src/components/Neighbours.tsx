@@ -98,7 +98,7 @@ export function Neighbours({ parcel, onClose }: { parcel: Parcel; onClose: () =>
       </svg>
       <div className="card">
         <b>{t('neighbours.sum', { n: picked.length, area: fmtArea(group?.area_m2 ?? parcel.area_m2) })}</b>
-        <span className="hint">{(group?.parcels ?? [{ broj: parcel.broj }]).map((p) => `k.č. ${p.broj}`).join(', ')}</span>
+        <span className="hint">{(group?.parcels ?? [{ broj: parcel.broj }]).map((p) => t('parcel.no', { broj: p.broj })).join(', ')}</span>
         {error && <div className="error" role="alert">{error}</div>}
       </div>
       <div className="row pair">

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { badRequest, notFound } from '../lib/errors.js';
-import { LandType } from '../lib/land.js';
+import { Deal, LandType } from '../lib/land.js';
 import { driveTimes, minutesFor, osmAvailable } from '../lib/roads.js';
 import { maskOf, similarity, variants } from '../lib/shape.js';
 import { TERRAIN_SOURCE, terrainOf } from '../lib/terrain.js';
@@ -71,10 +71,12 @@ const Find = z.object({
   bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
   minArea: z.number().min(0).optional(),
   maxArea: z.number().min(0).optional(),
-  landTypes: z.array(LandType).max(7).optional(),
+  landTypes: z.array(LandType).max(LandType.options.length).optional(),
   built: z.enum(['empty', 'has']).optional(),
   maxSlope: z.number().min(0).max(100).optional(),
   aspect: z.enum(['N', 'E', 'S', 'W']).optional(),
+  /** kupnja ili najam; u najmu se traže samo objavljeni oglasi */
+  deal: Deal.default('prodaja'),
   maxPrice: z.number().min(0).optional(),
   /** Ivanovi filtri: cijena po m², dimenzije okvira, udaljenost od puta i mora, smjer dulje osi */
   maxPricePerM2: z.number().min(0).optional(),
@@ -88,6 +90,10 @@ const Find = z.object({
   /** državna imovina (SRDI i ručno isključene) se ne nudi; isključivanje se može ugasiti */
   includePublic: z.boolean().optional(),
   listedOnly: z.boolean().optional(),
+  /** podaci iz oglasa nekretnine: stambena površina i broj soba */
+  minLiving: z.number().min(0).optional(),
+  maxLiving: z.number().min(0).optional(),
+  minRooms: z.number().min(0).max(200).optional(),
   drive: z.object({ lng: z.number(), lat: z.number(), minutes: z.number().min(1).max(60) }).optional(),
   amenities: z.object(Object.fromEntries(POI_KINDS.map((k) => [k, z.number().min(0.1).max(60).optional()])) as Record<(typeof POI_KINDS)[number], z.ZodOptional<z.ZodNumber>>).optional(),
   shapeOf: z.coerce.number().int().optional(),
@@ -150,7 +156,7 @@ export async function insightRoutes(app: FastifyInstance) {
   app.post('/api/parcels/:id/similar', async (req) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const b = z.object({ radiusM: z.number().min(100).max(20_000).default(3000), tolerance: z.number().min(0).max(100).default(20), threshold: z.number().min(0.3).max(0.98).default(0.7), limit: z.number().int().min(1).max(50).default(20) }).parse(req.body ?? {});
-    const items = await find({ shapeOf: id, near: undefined, shapeThreshold: b.threshold, sort: 'best', limit: b.limit, offset: 0 }, { similarTo: id, radiusM: b.radiusM, tolerance: b.tolerance });
+    const items = await find({ shapeOf: id, near: undefined, deal: 'prodaja', shapeThreshold: b.threshold, sort: 'best', limit: b.limit, offset: 0 }, { similarTo: id, radiusM: b.radiusM, tolerance: b.tolerance });
     return items;
   });
 
@@ -213,6 +219,14 @@ export async function find(f: FindQuery, similar?: { similarTo: number; radiusM:
   const params: unknown[] = [];
   const P = (v: unknown) => { params.push(v); return `$${params.length}`; };
   const where: string[] = [NOT_LAND];
+  const types = f.landTypes?.length ? P(f.landTypes) : null;
+  // uvjeti na sam oglas: na čestici ih može biti više, pa se bira najjeftiniji koji odgovara (najprije tražene vrste)
+  const deal = `ll.deal = ${P(f.deal)}`;
+  const onListing = [
+    f.minLiving != null && `(ll.property->>'living_m2')::numeric >= ${P(f.minLiving)}`,
+    f.maxLiving != null && `(ll.property->>'living_m2')::numeric <= ${P(f.maxLiving)}`,
+    f.minRooms != null && `(ll.property->>'rooms')::numeric >= ${P(f.minRooms)}`,
+  ].filter((x): x is string => !!x);
   let distance = 'NULL::float8';
   if (similar) {
     const s = await one<{ lng: number; lat: number; area_m2: number }>('SELECT ST_X(ST_PointOnSurface(geom)) AS lng, ST_Y(ST_PointOnSurface(geom)) AS lat, area_m2 FROM parcel WHERE id = $1', [similar.similarTo]);
@@ -239,7 +253,7 @@ export async function find(f: FindQuery, similar?: { similarTo: number; radiusM:
   if (f.minWidth != null) where.push(`d.w >= ${P(f.minWidth)}`);
   if (f.minLength != null) where.push(`d.l >= ${P(f.minLength)}`);
   if (f.axis) where.push(`d.axis = ${P(f.axis)}`);
-  if (f.maxPricePerM2 != null) where.push(`l.price_eur / nullif(p.area_m2, 0) <= ${P(f.maxPricePerM2)}`);
+  if (f.maxPricePerM2 != null) where.push(`l.price_eur / nullif(listing_area(l.land_type, l.property, p.area_m2), 0) <= ${P(f.maxPricePerM2)}`);
   if (f.maxRoadM != null) {
     const m = P(f.maxRoadM);
     // brzi filtar u stupnjevima (1° dužine je u Hrvatskoj najmanje oko 75 km), zatim točno u metrima
@@ -255,7 +269,8 @@ export async function find(f: FindQuery, similar?: { similarTo: number; radiusM:
   }
   if (f.minArea != null) where.push(`p.area_m2 >= ${P(f.minArea)}`);
   if (f.maxArea != null) where.push(`p.area_m2 <= ${P(f.maxArea)}`);
-  if (f.landTypes?.length) where.push(`land_type_for(CASE WHEN b.has THEN 'kuca' ELSE 'zemljiste' END, p.land_use->0->>'name') = ANY(${P(f.landTypes)}::text[])`);
+  // vrsta iz oglasa ako ga ima (samo on zna za stan ili vikendicu), inače iz katastra
+  if (types) where.push(`coalesce(l.land_type, land_type_for(CASE WHEN b.has THEN 'kuca' ELSE 'zemljiste' END, p.land_use->0->>'name')) = ANY(${types}::text[])`);
   if (f.built === 'empty') where.push('NOT b.has');
   if (f.built === 'has') where.push('b.has');
   if (f.maxSlope != null) where.push(`t.slope_pct <= ${P(f.maxSlope)}`);
@@ -264,7 +279,7 @@ export async function find(f: FindQuery, similar?: { similarTo: number; radiusM:
     where.push(lo > hi ? `(t.aspect_deg >= ${lo} OR t.aspect_deg < ${hi} OR t.aspect_deg IS NULL)` : `(t.aspect_deg >= ${lo} AND t.aspect_deg < ${hi} OR t.aspect_deg IS NULL)`);
   }
   if (f.maxPrice != null) where.push(`l.price_eur <= ${P(f.maxPrice)}`);
-  if (f.listedOnly || f.maxPrice != null) where.push('l.id IS NOT NULL');
+  if (f.listedOnly || f.deal === 'najam' || f.maxPrice != null || onListing.length) where.push('l.id IS NOT NULL');
   for (const [kind, km] of Object.entries(f.amenities ?? {})) {
     if (km == null) continue;
     where.push(`EXISTS (SELECT 1 FROM poi x WHERE x.kind = ${P(kind)} AND x.geom && ST_Expand(ST_PointOnSurface(p.geom), ${P(km)}::float8 / 75.0)
@@ -276,14 +291,15 @@ export async function find(f: FindQuery, similar?: { similarTo: number; radiusM:
   const order = { best: `(l.id IS NULL), ${distance} NULLS LAST, p.area_m2 DESC`, small: 'p.area_m2', large: 'p.area_m2 DESC', near: `${distance} NULLS LAST`, cheap: 'l.price_eur NULLS LAST, p.area_m2 DESC' }[f.sort];
   const rows = await q<any>(
     `SELECT p.id, p.broj, p.area_m2, k.name AS ko_name, p.land_use->0->>'name' AS use,
-            land_type_for(CASE WHEN b.has THEN 'kuca' ELSE 'zemljiste' END, p.land_use->0->>'name') AS land_type, b.has AS built,
+            coalesce(l.land_type, land_type_for(CASE WHEN b.has THEN 'kuca' ELSE 'zemljiste' END, p.land_use->0->>'name')) AS land_type, b.has AS built,
             ST_X(ST_PointOnSurface(p.geom)) AS lng, ST_Y(ST_PointOnSurface(p.geom)) AS lat,
             t.slope_pct, t.aspect_deg, round(${distance})::int AS distance_m, round(d.w::numeric, 1)::float8 AS width_m, round(d.l::numeric, 1)::float8 AS length_m, d.axis,
-            CASE WHEN l.id IS NULL THEN NULL ELSE json_build_object('id', l.id, 'title', l.title, 'price_eur', l.price_eur) END AS listing
+            CASE WHEN l.id IS NULL THEN NULL ELSE json_build_object('id', l.id, 'title', l.title, 'deal', l.deal, 'price_eur', l.price_eur, 'property', l.property, 'more', l.n - 1) END AS listing
      FROM parcel p
      JOIN cadastral_municipality k ON k.id = p.ko_id
      LEFT JOIN parcel_terrain t ON t.parcel_id = p.id
-     LEFT JOIN LATERAL (SELECT ll.id, ll.title, ll.price_eur FROM listing_parcel lp JOIN live_listing ll ON ll.id = lp.listing_id WHERE lp.parcel_id = p.id LIMIT 1) l ON true
+     LEFT JOIN LATERAL (SELECT ll.id, ll.title, ll.deal, ll.price_eur, ll.land_type, ll.property, count(*) OVER ()::int AS n FROM listing_parcel lp JOIN live_listing ll ON ll.id = lp.listing_id
+       WHERE ${['lp.parcel_id = p.id', deal, ...onListing].join(' AND ')} ORDER BY ${types ? `(ll.land_type = ANY(${types}::text[])) DESC, ` : ''}ll.price_eur LIMIT 1) l ON true
      ${dimsJoin}
      CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM building bd WHERE bd.geom && p.geom AND ST_Intersects(ST_PointOnSurface(bd.geom), p.geom)) AS has) b
      WHERE ${where.join(' AND ')}

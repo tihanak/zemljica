@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { fmtArea, useT } from '../i18n';
+import { fmtArea, useT, locale } from '../i18n';
 import { api, type LandDemand, type LandMode, type Parcel } from '../lib/api';
 import { useSession } from '../lib/session';
 import { toast } from '../lib/toast';
@@ -56,7 +56,7 @@ export function LandPanel({ parcel: p, onClose, onChange }: { parcel: Parcel; on
       {mode !== 'curious' && (
         <>
           <div className="field"><label htmlFor="lmin">{t('land.minPrice')}</label>
-            <input id="lmin" inputMode="numeric" autoComplete="off" value={min && Number(min).toLocaleString('hr-HR')} onChange={(e) => setMin(e.target.value.replace(/\D/g, '').slice(0, 9))} />
+            <input id="lmin" inputMode="numeric" autoComplete="off" value={min && Number(min).toLocaleString(locale())} onChange={(e) => setMin(e.target.value.replace(/\D/g, '').slice(0, 9))} />
             <span className="hint">{t('land.minPriceHint')}</span></div>
           <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={exchange} onChange={(e) => setExchange(e.target.checked)} /> {t('land.exchange')}</label>
         </>

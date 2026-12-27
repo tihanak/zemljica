@@ -5,6 +5,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { q, one } from '../db.js';
+import { Deal } from '../lib/land.js';
 import { badRequest, notFound } from '../lib/errors.js';
 
 /** Zajednički rub kraći od ovoga (u metrima) ne čini čestice susjednima; jedna točka nije dovoljna. */
@@ -20,14 +21,16 @@ const SHARED_SQL = (a: string, b: string) =>
 
 /** Središte i površina svakog javnog oglasa (sve njegove čestice zajedno). */
 const LIVE_CENTRES = `
-  SELECT l.id, l.title, l.kind, l.land_type, l.price_eur, l.owner_id,
-         sum(p.area_m2) AS area_m2, min(p.id) AS parcel_id,
-         (array_agg(p.land_use->0->>'name' ORDER BY p.area_m2 DESC))[1] AS use,
+  SELECT l.id, l.title, l.kind, l.land_type, l.deal, l.price_eur, l.owner_id,
+         listing_area(l.land_type, l.property, sum(p.area_m2)) AS area_m2, min(p.id) AS parcel_id,
+         -- zemljišta se uspoređuju po načinu uporabe iz katastra, a nekretnine po svojoj vrsti
+         -- (najam kuće je mjesečan, a zakup zemljišta godišnji, pa se kod najma kuća ne uspoređuje sa zemljištem)
+         CASE WHEN is_land(l.land_type) OR (l.land_type = 'kuca' AND l.deal = 'prodaja') THEN (array_agg(p.land_use->0->>'name' ORDER BY p.area_m2 DESC))[1] ELSE l.land_type END AS use,
          ST_Centroid(ST_Collect(p.geom)) AS centre
   FROM live_listing l
   JOIN listing_parcel lp ON lp.listing_id = l.id
   JOIN parcel p ON p.id = lp.parcel_id
-  GROUP BY l.id, l.title, l.kind, l.land_type, l.price_eur, l.owner_id`;
+  GROUP BY l.id, l.title, l.kind, l.land_type, l.deal, l.price_eur, l.owner_id, l.property`;
 
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
@@ -47,23 +50,23 @@ export function connected(ids: number[], edges: [number, number][]) {
 export async function exploreRoutes(app: FastifyInstance) {
   /** Oglasi čije je središte u krugu oko točke (udaljenost u metrima), najbliži prvi. */
   app.get('/api/listings/radius', async (req) => {
-    const { lng, lat, r, offset, limit } = z.object({
+    const { lng, lat, r, deal, offset, limit } = z.object({
       lng: z.coerce.number().min(-180).max(180), lat: z.coerce.number().min(-90).max(90),
-      r: z.coerce.number().min(10).max(50_000),
+      r: z.coerce.number().min(10).max(50_000), deal: Deal.default('prodaja'),
       offset: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(100).default(30),
     }).parse(req.query);
     const rows = await q<any>(
       `WITH c AS (${LIVE_CENTRES}), pt AS (SELECT ST_SetSRID(ST_Point($1, $2), 4326)::geography AS g)
-       SELECT c.id, c.title, c.kind, c.land_type, c.price_eur, c.area_m2, c.parcel_id, c.use,
+       SELECT c.id, c.title, c.kind, c.land_type, c.deal, c.price_eur, c.area_m2, c.parcel_id, c.use,
               ST_X(c.centre) AS lng, ST_Y(c.centre) AS lat,
               round(ST_Distance(c.centre::geography, pt.g))::int AS dist_m,
               count(*) OVER ()::int AS total
-       FROM c, pt WHERE ST_DWithin(c.centre::geography, pt.g, $3)
+       FROM c, pt WHERE ST_DWithin(c.centre::geography, pt.g, $3) AND c.deal = $6
        ORDER BY dist_m, c.id OFFSET $4 LIMIT $5`,
-      [lng, lat, r, offset, limit],
+      [lng, lat, r, offset, limit, deal],
     );
     const total = rows[0]?.total ?? (offset ? (await one<{ n: number }>(
-      `WITH c AS (${LIVE_CENTRES}) SELECT count(*)::int AS n FROM c WHERE ST_DWithin(c.centre::geography, ST_SetSRID(ST_Point($1, $2), 4326)::geography, $3)`, [lng, lat, r]))?.n ?? 0 : 0);
+      `WITH c AS (${LIVE_CENTRES}) SELECT count(*)::int AS n FROM c WHERE ST_DWithin(c.centre::geography, ST_SetSRID(ST_Point($1, $2), 4326)::geography, $3) AND c.deal = $4`, [lng, lat, r, deal]))?.n ?? 0 : 0);
     return { total, items: rows.map(({ total: _t, ...x }) => x) };
   });
 
@@ -97,34 +100,37 @@ export async function exploreRoutes(app: FastifyInstance) {
     return { parcels, area_m2: parcels.reduce((s, p) => s + Number(p.area_m2), 0), geometry: g!.geometry };
   });
 
-  /** Usporedive cijene: barem tri druga oglasa u 10 km, iste namjene i 0,5 do 2 puta površine. */
+  /** Usporedive cijene: barem tri druga oglasa u 10 km, iste ponude (prodaja ili najam), iste namjene i 0,5 do 2 puta površine. */
   app.get('/api/parcels/:id/comparables', async (req) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
-    const base = await one<{ listing_id: string | null; area_m2: number; use: string | null; centre: string; price_eur: number | null }>(
+    const { oglas } = z.object({ oglas: z.string().uuid().optional().catch(undefined) }).parse(req.query);
+    const base = await one<{ listing_id: string | null; deal: string; land_type: string | null; area_m2: number; use: string | null; centre: string; price_eur: number | null }>(
       `WITH c AS (${LIVE_CENTRES})
-       SELECT 0 AS o, c.id AS listing_id, c.area_m2, c.use, c.centre, c.price_eur FROM c JOIN listing_parcel lp ON lp.listing_id = c.id WHERE lp.parcel_id = $1
+       SELECT CASE WHEN c.deal = 'prodaja' THEN 0 ELSE 1 END AS o, c.id AS listing_id, c.deal, c.land_type, c.area_m2, c.use, c.centre, c.price_eur FROM c JOIN listing_parcel lp ON lp.listing_id = c.id WHERE lp.parcel_id = $1 AND ($2::uuid IS NULL OR c.id = $2)
        UNION ALL
-       SELECT 1, NULL, p.area_m2, p.land_use->0->>'name', ST_PointOnSurface(p.geom), NULL FROM parcel p WHERE p.id = $1
-       ORDER BY o LIMIT 1`, [id]);
+       SELECT 2, NULL, 'prodaja', NULL, p.area_m2, p.land_use->0->>'name', ST_PointOnSurface(p.geom), NULL FROM parcel p WHERE p.id = $1
+       ORDER BY o LIMIT 1`, [id, oglas ?? null]);
     if (!base) throw notFound('Čestica nije pronađena');
     const rows = await q<{ id: string; title: string; price_eur: number; area_m2: number; dist_m: number; parcel_id: number }>(
       `WITH c AS (${LIVE_CENTRES})
        SELECT c.id, c.title, c.price_eur, c.area_m2, c.parcel_id, round(ST_Distance(c.centre::geography, $1::geometry::geography))::int AS dist_m
        FROM c
-       WHERE c.id IS DISTINCT FROM $2::uuid AND c.use IS NOT DISTINCT FROM $3::text
+       WHERE c.id IS DISTINCT FROM $2::uuid AND c.use IS NOT DISTINCT FROM $3::text AND c.deal = $8
          AND c.area_m2 BETWEEN $4::float8 * $5 AND $4::float8 * $6
          AND ST_DWithin(c.centre::geography, $1::geometry::geography, $7)
        ORDER BY dist_m LIMIT 50`,
-      [base.centre, base.listing_id, base.use, base.area_m2, COMPARABLE.minRatio, COMPARABLE.maxRatio, COMPARABLE.radiusM],
+      [base.centre, base.listing_id, base.use, base.area_m2, COMPARABLE.minRatio, COMPARABLE.maxRatio, COMPARABLE.radiusM, base.deal],
     );
     const perM2 = rows.map((r) => Number(r.price_eur) / Number(r.area_m2));
     const enough = rows.length >= COMPARABLE.minCount;
+    // godišnji zakup je i nekoliko centi po m², pa se najam ne zaokružuje na cente
+    const k = base.deal === 'najam' ? 1e4 : 100, round = (n: number) => Math.round(n * k) / k;
     return {
-      use: base.use, count: rows.length, enough,
-      median_eur_m2: enough ? Math.round(median(perM2) * 100) / 100 : null,
-      min_eur_m2: enough ? Math.round(Math.min(...perM2) * 100) / 100 : null,
-      max_eur_m2: enough ? Math.round(Math.max(...perM2) * 100) / 100 : null,
-      this_eur_m2: base.price_eur ? Math.round((Number(base.price_eur) / Number(base.area_m2)) * 100) / 100 : null,
+      use: base.use, deal: base.deal, land_type: base.land_type, count: rows.length, enough,
+      median_eur_m2: enough ? round(median(perM2)) : null,
+      min_eur_m2: enough ? round(Math.min(...perM2)) : null,
+      max_eur_m2: enough ? round(Math.max(...perM2)) : null,
+      this_eur_m2: base.price_eur ? round(Number(base.price_eur) / Number(base.area_m2)) : null,
       items: enough ? rows.slice(0, 8) : [],
     };
   });
@@ -137,7 +143,8 @@ export async function exploreRoutes(app: FastifyInstance) {
          'type', 'Feature', 'geometry', ST_AsGeoJSON(p.geom, 7)::json,
          'properties', json_build_object('id', p.id, 'broj', p.broj, 'ko', k.name, 'ko_id', p.ko_id, 'povrsina_m2', round(p.area_m2),
                                          'namjena', p.land_use->0->>'name',
-                                         'cijena_eur', (SELECT l.price_eur FROM live_listing l JOIN listing_parcel lp ON lp.listing_id = l.id WHERE lp.parcel_id = p.id LIMIT 1))
+                                         'cijena_eur', (SELECT l.price_eur FROM live_listing l JOIN listing_parcel lp ON lp.listing_id = l.id WHERE lp.parcel_id = p.id AND l.deal = 'prodaja' ORDER BY l.price_eur LIMIT 1),
+                                         'najam_eur', (SELECT l.price_eur FROM live_listing l JOIN listing_parcel lp ON lp.listing_id = l.id WHERE lp.parcel_id = p.id AND l.deal = 'najam' ORDER BY l.price_eur LIMIT 1))
        ) ORDER BY k.name, p.broj), '[]'))::text AS fc
        FROM parcel p JOIN cadastral_municipality k ON k.id = p.ko_id WHERE p.id = ANY($1)`, [ids]);
     reply.header('Content-Type', 'application/geo+json; charset=utf-8');

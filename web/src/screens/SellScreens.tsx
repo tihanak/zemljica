@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { fmtArea, fmtDate, fmtEur, useT } from '../i18n';
-import { landStyle, noteFor, pathOf, plan, box, r1, ringsPath, sidesOf, type LandType } from '../lib/land';
+import { fmtArea, fmtDate, fmtEur, isEnglish, useT } from '../i18n';
+import { isLand, isUnit, kindOf, landStyle, noteFor, pathOf, plan, box, r1, ringsPath, sidesOf, type LandType } from '../lib/land';
 import { brand } from '../brand';
+import { dealKey, fromRentDraft, isRent, MIN_PRICE, priceOf, rentDraft, type Deal, type RentDraft } from '../lib/deal';
 import { useSession } from '../lib/session';
 import { LandPicker, suggestLand, titleCase } from './ParcelSheet';
 import { useConfig } from '../lib/config';
@@ -14,12 +15,16 @@ import { ParcelShape } from '../components/ParcelShape';
 import { NotesEditor } from '../components/NotesEditor';
 import type { DayNotes, StoryItem } from '../lib/api';
 import { Icon } from '../components/Icon';
+import { DealToggle, RentFields } from '../components/DealFields';
+import { PropertyFields } from '../components/PropertyFields';
+import { fieldsOf, fromDraft, needsEnergy, toDraft, type PropertyDraft } from '../lib/property';
 import type { MessageKey } from '../i18n/hr';
 
 
+const statusText = (l: Listing, t: ReturnType<typeof useT>) => t(l.status === 'sold' && isRent(l) ? 'listing.status.rented' : (`listing.status.${l.status}` as MessageKey));
 function StatusTag({ l }: { l: Listing }) {
   const t = useT();
-  return <span className="tag">{t(`listing.status.${l.status}` as MessageKey)}</span>;
+  return <span className="tag">{statusText(l, t)}</span>;
 }
 
 function Page({ children }: { children: React.ReactNode }) {
@@ -45,8 +50,8 @@ export function SellScreen() {
       <div className="bands">
         {items?.map((l) => (
           <Link key={l.id} to={`/prodajem/${l.id}`} className="band" style={landStyle(l.land_type)}>
-            <span className="grow"><b>{l.title}</b>{t(`listing.status.${l.status}` as MessageKey)}, {(l.is_live ? t('listing.live') : t('listing.notLive')).toLowerCase()}</span>
-            <b>{fmtEur(l.price_eur)}</b>
+            <span className="grow"><b>{l.title}</b>{statusText(l, t)}, {(l.is_live ? t('listing.live') : t('listing.notLive')).toLowerCase()}</span>
+            <b>{priceOf(l.price_eur, l, t)}</b>
           </Link>
         ))}
       </div>
@@ -61,10 +66,14 @@ export function NewListingScreen() {
   const [kos, setKos] = useState<Ko[]>([]);
   const [parcels, setParcels] = useState<{ id: number; broj: string; area_m2: number; ko_name: string }[]>([]);
   const [land, setLand] = useState<LandType | null>(null);
+  const [prop, setProp] = useState<PropertyDraft>({});
+  const [unit, setUnit] = useState('');
   const [title, setTitle] = useState('');
   const [quote, setQuote] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
+  const [deal, setDeal] = useState<Deal>(params.get('ponuda') === 'najam' ? 'najam' : 'prodaja');
+  const [rent, setRent] = useState<RentDraft>(() => rentDraft());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -78,7 +87,7 @@ export function NewListingScreen() {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      const l = await api<Listing>('/api/listings', { body: { kind: land === 'kuca' ? 'kuca' : 'zemljiste', landType: land ?? undefined, title, description, priceEur: Number(price.replace(/\D/g, '')), ownerQuote: quote || undefined, parcelIds: parcels.map((p) => p.id) } });
+      const l = await api<Listing>('/api/listings', { body: { kind: land ? kindOf(land) : 'zemljiste', landType: land ?? undefined, property: land ? fromDraft(prop, land) : undefined, unitLabel: land && isUnit(land) ? unit.trim() : undefined, title, description, deal, rent: deal === 'najam' && land ? fromRentDraft(rent, land) : undefined, priceEur: Number(price.replace(/\D/g, '')), ownerQuote: quote || undefined, parcelIds: parcels.map((p) => p.id) } });
       nav(`/prodajem/${l.id}`, { replace: true });
     } catch (err: any) { setError(err.message); } finally { setBusy(false); }
   };
@@ -91,7 +100,7 @@ export function NewListingScreen() {
         <span className="hint">{t('sell.pickHint')}</span>
         {parcels.map((p) => (
           <div key={p.id} className="row between picked" style={landStyle(land)}>
-            <span><b>k.č. {p.broj}</b>{titleCase(p.ko_name)}, {fmtArea(p.area_m2)}</span>
+            <span><b>{t('parcel.no', { broj: p.broj })}</b>{titleCase(p.ko_name)}, {fmtArea(p.area_m2)}</span>
             <button className="link" onClick={() => setParcels(parcels.filter((x) => x.id !== p.id))}>{t('sell.remove')}</button>
           </div>
         ))}
@@ -106,8 +115,10 @@ export function NewListingScreen() {
 
       <form className="card" onSubmit={create}>
         <h3>{t('sell.step2')}</h3>
+        <DealToggle mode="offer" value={deal} onChange={setDeal} />
         <span className="label">{t('map.whichLand')}</span>
         <LandPicker value={land} onPick={setLand} />
+        {land && <PropertyFields type={land} value={prop} onChange={setProp} unitLabel={unit} onUnitLabel={setUnit} />}
         <div className="field">
           <label htmlFor="quote">{t('sell.quote')}</label>
           <textarea id="quote" className="quote-input" maxLength={200} placeholder={t('sell.quotePh')} value={quote} onChange={(e) => setQuote(e.target.value)} />
@@ -115,7 +126,8 @@ export function NewListingScreen() {
         </div>
         <div className="field"><label htmlFor="title">{t('sell.titleLabel')}</label><input id="title" required minLength={3} maxLength={120} placeholder={t('sell.titlePh')} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
         <div className="field"><label htmlFor="desc">{t('sell.desc')}</label><textarea id="desc" maxLength={4000} placeholder={t('sell.descPh')} value={description} onChange={(e) => setDescription(e.target.value)} /></div>
-        <div className="field"><label htmlFor="price">{t('sell.price')}</label><input id="price" required inputMode="numeric" placeholder="25000" value={price} onChange={(e) => setPrice(e.target.value)} /></div>
+        <div className="field"><label htmlFor="price">{t(dealKey({ deal, land_type: land }, 'sell.price', 'rent.priceMonth', 'rent.priceYear'))}</label><input id="price" required inputMode="numeric" placeholder={deal === 'najam' ? '500' : '25000'} value={price} onChange={(e) => setPrice(e.target.value)} /></div>
+        {deal === 'najam' && land && <RentFields type={land} value={rent} onChange={setRent} />}
         {error && <div className="error">{error}</div>}
         <button className="btn btn-block" disabled={busy || parcels.length === 0 || !land}>{t('sell.create')}</button>
       </form>
@@ -165,23 +177,27 @@ export function ListingScreen() {
   };
   if (!l) return <Page>{error ? <div className="error">{error}</div> : <p>{t('common.loading')}</p>}</Page>;
   const hasDocs = l.documents.some((d) => d.doc_type === 'osobna') && l.documents.some((d) => d.doc_type === 'zk_izvadak');
+  const missing = isUnit(l.land_type) && !l.property.living_m2 ? 'prop.needArea' : needsEnergy(l.land_type) && !l.property.energy ? 'prop.needEnergy' : null;
 
   return (
     <Page>
       <div className="listing-head" style={landStyle(l.land_type)}>
         <div className="row between"><Link to="/prodajem">← {t('sell.mine')}</Link><StatusTag l={l} /></div>
         <h1>{l.title}</h1>
-        <div className="row between"><span className="price">{fmtEur(l.price_eur)}</span><span>{l.is_live ? t('listing.live') : t('listing.notLive')}</span></div>
+        <div className="row between"><span className="price">{priceOf(l.price_eur, l, t)}</span><span>{l.is_live ? t('listing.live') : t('listing.notLive')}</span></div>
       </div>
       {l.interest_count > 0 && <span className="hint"><Icon name="hand" size={15} /> {t('listing.interest', { n: l.interest_count })}</span>}
       {l.status === 'approved' && <ActiveCard l={l} onConfirm={() => act('/confirm')} />}
-      {['draft', 'rejected', 'approved', 'paused'].includes(l.status) && <PriceCard l={l} onSave={(p) => act('', { priceEur: p }, 'PATCH')} />}
+      {['draft', 'rejected', 'approved', 'paused'].includes(l.status) && <PriceCard key={l.deal} l={l} onSave={(p, deal) => act('', { priceEur: p, deal }, 'PATCH')} />}
+      {isRent(l) && l.status !== 'sold' && <RentCard key={`rent-${isLand(l.land_type)}`} listing={l} onChange={setL} />}
       <div className="lines">
         {l.parcels.map((p) => (
-          <Link key={p.id} to={`/?cestica=${p.id}`}><Icon name="map" /><span className="grow">k.č. {p.broj}, {titleCase(p.ko_name)}</span><b>{fmtArea(p.area_m2)}</b></Link>
+          <Link key={p.id} to={`/?cestica=${p.id}${l.is_live ? `&oglas=${l.id}` : ''}`}><Icon name="map" /><span className="grow">{t('parcel.no', { broj: p.broj })}, {titleCase(p.ko_name)}</span><b>{fmtArea(p.area_m2)}</b></Link>
         ))}
       </div>
       {error && <div className="error">{error}</div>}
+
+      {fieldsOf(l.land_type).length > 0 && <PropertyCard key={l.land_type} listing={l} onChange={setL} />}
 
       <section className="card">
         <h3>{t('listing.verifyTitle')}</h3>
@@ -196,14 +212,15 @@ export function ListingScreen() {
             <DocUpload listing={l} docType="zk_izvadak" onDone={setL} />
             <DocUpload listing={l} docType="punomoc" onDone={setL} />
             {['draft', 'rejected'].includes(l.status) && (
-              <button className="btn btn-block" disabled={!hasDocs} onClick={() => act('/submit')}>{t('listing.submit')}</button>
+              <>{missing && <span className="hint"><b>{t(missing)}</b></span>}
+              <button className="btn btn-block" disabled={!hasDocs || !!missing} onClick={() => act('/submit')}>{t('listing.submit')}</button></>
             )}
           </>
         )}
       </section>
 
       <TextCard listing={l} onChange={setL} />
-      <SidesCard listing={l} onChange={setL} />
+      {!isUnit(l.land_type) && <SidesCard listing={l} onChange={setL} />}
       <StoryCard listing={l} onChange={setL} />
       <TimelineCard listing={l} onChange={setL} />
 
@@ -218,7 +235,7 @@ export function ListingScreen() {
             </>
           ) : l.status !== 'sold' && (
             <>
-              <button className="btn btn-block" onClick={() => act('/subscribe')}>{t('listing.subStart')} · {cfg.subscriptionPriceEur} €</button>
+              <button className="btn btn-block" onClick={() => act('/subscribe')}>{t('listing.subStart')} · {fmtEur(cfg.subscriptionPriceEur, 2)}</button>
               <span className="hint">{t('listing.subTest')}</span>
             </>
           )}
@@ -235,7 +252,7 @@ export function ListingScreen() {
           {l.status === 'approved'
             ? <button className="btn alt" onClick={() => act('', { status: 'paused' }, 'PATCH')}>{t('listing.pause')}</button>
             : <button className="btn" onClick={() => act('', { status: 'approved' }, 'PATCH')}>{t('listing.resume')}</button>}
-          <button className="btn alt" onClick={() => act('', { status: 'sold' }, 'PATCH')}>{t('listing.sold')}</button>
+          <button className="btn alt" onClick={() => act('', { status: 'sold' }, 'PATCH')}>{t(isRent(l) ? 'listing.rented' : 'listing.sold')}</button>
         </div>
       )}
     </Page>
@@ -327,12 +344,12 @@ function ActiveCard({ l, onConfirm }: { l: Listing; onConfirm: () => void }) {
   const left = l.confirmed_at ? Math.max(0, days - Math.floor((Date.now() - Date.parse(l.confirmed_at)) / 86400000)) : 0;
   return (
     <section className={'card' + (left <= 7 ? ' warn' : ' quiet')}>
-      <h3>{t('listing.activeTitle')}</h3>
-      <span>{left === 0 ? t('listing.activeExpired', { n: days }) : t('listing.activeText', { n: days })}</span>
+      <h3>{t(isRent(l) ? 'listing.activeTitleRent' : 'listing.activeTitle')}</h3>
+      <span>{left === 0 ? t('listing.activeExpired', { n: days }) : t(isRent(l) ? 'listing.activeTextRent' : 'listing.activeText', { n: days })}</span>
       {done ? <b>{t('listing.activeDone', { n: days })}</b> : (
         <>
           {left > 0 && <b>{t('listing.activeLeft', { n: left })}</b>}
-          <button className="btn btn-block" onClick={() => { onConfirm(); setDone(true); }}><Icon name="check" size={18} /> {t('listing.activeConfirm')}</button>
+          <button className="btn btn-block" onClick={() => { onConfirm(); setDone(true); }}><Icon name="check" size={18} /> {t(isRent(l) ? 'listing.activeConfirmRent' : 'listing.activeConfirm')}</button>
         </>
       )}
     </section>
@@ -340,29 +357,53 @@ function ActiveCard({ l, onConfirm }: { l: Listing; onConfirm: () => void }) {
 }
 
 /** 1. i 2. Cijena je obavezna; promjena ulazi u javnu povijest cijene, sniženje javlja pratiteljima. */
-function PriceCard({ l, onSave }: { l: Listing; onSave: (p: number) => void }) {
+function PriceCard({ l, onSave }: { l: Listing; onSave: (p: number, deal: Deal) => void }) {
   const t = useT();
   const [v, setV] = useState(String(l.price_eur));
-  const n = Number(v);
+  // dok oglas nije objavljen, može se promijeniti i nudi li se prodaja ili najam; tada treba nova cijena
+  const [deal, setDeal] = useState<Deal>(l.deal);
+  const n = Number(v), min = MIN_PRICE[deal], offer = { deal, land_type: l.land_type };
   return (
     <section className="card">
       <h3>{t('listing.priceEdit')}</h3>
-      <div className="row">
+      {['draft', 'rejected'].includes(l.status) && <DealToggle mode="offer" value={deal} onChange={(d) => { setDeal(d); setV(d === l.deal ? String(l.price_eur) : ''); }} />}
+      <div className="row" style={{ alignItems: 'flex-end' }}>
         <div className="field" style={{ flex: 1 }}>
-          <label htmlFor="price" className="sr-only">{t('sell.price')}</label>
+          <label htmlFor="price">{t(dealKey(offer, 'sell.price', 'rent.priceMonth', 'rent.priceYear'))}</label>
           <input id="price" inputMode="numeric" value={v} onChange={(e) => setV(e.target.value.replace(/\D/g, ''))} />
         </div>
-        <button className="btn" disabled={!(n >= 100) || n === l.price_eur} onClick={() => onSave(n)}>{t('listing.save')}</button>
+        <button className="btn" disabled={!(n >= min) || (n === l.price_eur && deal === l.deal)} onClick={() => onSave(n, deal)}>{t('listing.save')}</button>
       </div>
-      <span className="hint">{n < 100 ? t('listing.priceMin') : t('listing.priceHint')}</span>
+      <span className="hint">{n < min ? t('listing.priceMin', { n: min }) : t('listing.priceHint')}</span>
       {l.price_history.length > 1 && (
         <div className="price-hist">
           {l.price_history.map((h, i) => (
-            <div key={i} className="row between"><span className="hint">{fmtDate(h.changed_at)}</span><span className={i === l.price_history.length - 1 ? '' : 'strike'}>{fmtEur(h.price_eur)}</span></div>
+            <div key={i} className="row between"><span className="hint">{fmtDate(h.changed_at)}</span><span className={i === l.price_history.length - 1 ? '' : 'strike'}>{priceOf(h.price_eur, l, t)}</span></div>
           ))}
         </div>
       )}
     </section>
+  );
+}
+
+/** Uvjeti najma ili zakupa: polog, od kada je slobodno, najkraće trajanje. */
+function RentCard({ listing: l, onChange }: { listing: Listing; onChange: (l: Listing) => void }) {
+  const t = useT();
+  const [draft, setDraft] = useState<RentDraft>(() => rentDraft(l.rent, l.land_type));
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try { onChange(await api<Listing>(`/api/listings/${l.id}`, { method: 'PATCH', body: { rent: fromRentDraft(draft, l.land_type) } })); setSaved(true); } catch (err: any) { setError(err.message); }
+  };
+  return (
+    <form className="card" onSubmit={save}>
+      <h3>{t(isLand(l.land_type) ? 'rent.titleLease' : 'rent.title')}</h3>
+      <RentFields type={l.land_type} value={draft} onChange={(v) => { setSaved(false); setDraft(v); }} />
+      {error && <div className="error">{error}</div>}
+      <button className="btn btn-block">{saved ? t('listing.saved') : t('listing.save')}</button>
+    </form>
   );
 }
 
@@ -388,7 +429,7 @@ function TimelineCard({ listing: l, onChange }: { listing: Listing; onChange: (l
         <div key={i} className="row" style={{ alignItems: 'stretch' }}>
           <div className="field" style={{ width: 96, flex: 'none' }}>
             <label htmlFor={`sy${i}`} className="sr-only">{t('sell.storyYear')}</label>
-            <input id={`sy${i}`} placeholder="1978." maxLength={12} value={x.year} onChange={(e) => set(i, 'year', e.target.value)} />
+            <input id={`sy${i}`} placeholder={isEnglish() ? '1978' : '1978.'} maxLength={12} value={x.year} onChange={(e) => set(i, 'year', e.target.value)} />
           </div>
           <div className="field" style={{ flex: 1 }}>
             <label htmlFor={`st${i}`} className="sr-only">{t('sell.storyText')}</label>
@@ -411,17 +452,44 @@ function TimelineCard({ listing: l, onChange }: { listing: Listing; onChange: (l
   );
 }
 
+/** Podaci o nekretnini: površina, sobe, kat, energetski razred. Oznaka stana se nakon provjere više ne mijenja. */
+function PropertyCard({ listing: l, onChange }: { listing: Listing; onChange: (l: Listing) => void }) {
+  const t = useT();
+  const [draft, setDraft] = useState<PropertyDraft>(() => toDraft(l.property));
+  const [unit, setUnit] = useState(l.unit_label ?? '');
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      onChange(await api<Listing>(`/api/listings/${l.id}`, { method: 'PATCH', body: { property: fromDraft(draft, l.land_type), unitLabel: isUnit(l.land_type) ? unit.trim() : undefined } }));
+      setSaved(true);
+    } catch (err: any) { setError(err.message); }
+  };
+  return (
+    <form className="card" onSubmit={save}>
+      <h3>{t('prop.title')}</h3>
+      <PropertyFields type={l.land_type} value={draft} onChange={(v) => { setSaved(false); setDraft(v); }} unitLabel={unit} onUnitLabel={(v) => { setSaved(false); setUnit(v); }} />
+      {error && <div className="error">{error}</div>}
+      <button className="btn btn-block">{saved ? t('listing.saved') : t('listing.save')}</button>
+    </form>
+  );
+}
+
 /** Naslov, opis i vrsta zemlje (brza objava s karte naslov složi sama, pa ga vlasnik ovdje popravi). */
 function TextCard({ listing: l, onChange }: { listing: Listing; onChange: (l: Listing) => void }) {
   const t = useT();
   const [title, setTitle] = useState(l.title);
   const [description, setDescription] = useState(l.description);
   const [land, setLand] = useState<LandType>(l.land_type);
+  const [unit, setUnit] = useState(l.unit_label ?? '');
+  const needLabel = isUnit(land) && !isUnit(l.land_type);
   const [error, setError] = useState<string | null>(null);
   const same = title === l.title && description === l.description && land === l.land_type;
   const save = async () => {
     setError(null);
-    try { onChange(await api<Listing>(`/api/listings/${l.id}`, { method: 'PATCH', body: { title, description, landType: land } })); } catch (e: any) { setError(e.message); }
+    try { onChange(await api<Listing>(`/api/listings/${l.id}`, { method: 'PATCH', body: { title, description, landType: land, unitLabel: needLabel ? unit.trim() : undefined } })); } catch (e: any) { setError(e.message); }
   };
   return (
     <section className="card">
@@ -429,8 +497,9 @@ function TextCard({ listing: l, onChange }: { listing: Listing; onChange: (l: Li
       <div className="field"><label htmlFor="lt">{t('sell.titleLabel')}</label><input id="lt" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
       <div className="field"><label htmlFor="ld">{t('sell.desc')}</label><textarea id="ld" maxLength={4000} placeholder={t('sell.descPh')} value={description} onChange={(e) => setDescription(e.target.value)} /></div>
       <LandPicker value={land} onPick={setLand} />
+      {needLabel && <div className="field"><label htmlFor="lu">{t('prop.unit')}</label><input id="lu" maxLength={60} placeholder={t('prop.unitPh')} value={unit} onChange={(e) => setUnit(e.target.value)} /><span className="hint">{t('prop.unitHint')}</span></div>}
       {error && <div className="error">{error}</div>}
-      <button className="btn btn-block" disabled={same || title.trim().length < 3} onClick={save}>{t('listing.save')}</button>
+      <button className="btn btn-block" disabled={same || title.trim().length < 3 || (needLabel && !unit.trim())} onClick={save}>{t('listing.save')}</button>
     </section>
   );
 }

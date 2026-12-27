@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useContext } from 'react';
-import { LangContext, useT } from '../i18n';
+import { useT } from '../i18n';
+import { LangChoice } from '../components/LangSwitch';
 import { api, DEMO } from '../lib/api';
 import { toast } from '../lib/toast';
 import { useSession } from '../lib/session';
@@ -146,7 +146,6 @@ function AccountSettings({ hasRecovery }: { hasRecovery: boolean }) {
 export function ProfileScreen() {
   const t = useT();
   const { me, logout, loading } = useSession();
-  const { lang, setLang } = useContext(LangContext);
   return (
     <div className="page">
       <TopBar />
@@ -170,10 +169,7 @@ export function ProfileScreen() {
         )}
         <div className="card">
           <span className="label">{t('profile.language')}</span>
-          <div className="tabs">
-            <button className={lang === 'hr' ? 'on' : ''} onClick={() => setLang('hr')}>Hrvatski</button>
-            <button className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>English</button>
-          </div>
+          <LangChoice />
         </div>
         <div className="card">
           <h3>{t('profile.about')}</h3>

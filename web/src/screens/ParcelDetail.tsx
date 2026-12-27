@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { fmtArea, fmtDate, fmtEur, plural, useContactLabel, useT } from '../i18n';
+import { fmtArea, fmtDate, isEnglish, landUseName, plural, quoted, useContactLabel, useT } from '../i18n';
 import { api, photoUrl, type Parcel } from '../lib/api';
-import { landStyle, perimeter, plan, sidesOf, walkMinutes } from '../lib/land';
+import { isLand, isUnit, landStyle, perimeter, plan, sidesOf, walkMinutes } from '../lib/land';
 import { useSession } from '../lib/session';
 import { ago, shareListing } from '../lib/share';
+import { LangSwitch } from '../components/LangSwitch';
 import { Courts } from '../components/Courts';
 import { Gallery } from '../components/Gallery';
 import { Icon } from '../components/Icon';
@@ -13,6 +14,10 @@ import { ParcelShape } from '../components/ParcelShape';
 import { DayStrip, StoryTimeline } from '../components/Story';
 import { Walk } from '../components/Walk';
 import { ComparablePrices } from '../components/ComparablePrices';
+import { PropertyFacts } from '../components/PropertyFields';
+import { RentFacts } from '../components/DealFields';
+import { isRent, priceOf, unitPrice } from '../lib/deal';
+import { priceArea } from '../lib/property';
 import { titleCase, useFavorite } from './ParcelSheet';
 
 export type DetailStep = 'view' | 'walk' | 'write' | 'sent';
@@ -43,6 +48,8 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
   const brojevi = l.parcels.map((x) => x.broj).join(', ');
   const { rings } = plan(l.geometry);
   const m = rings.length ? perimeter(sidesOf(rings[0])) : 0, min = walkMinutes(m);
+  const unit = isUnit(l.land_type), land = isLand(l.land_type);
+  const per = land ? area : priceArea(l.land_type, l.property, area);
   const dropped = l.price_history.length > 1 && l.price_history[0].price_eur > l.price_eur;
 
   return (
@@ -50,37 +57,41 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
       <div className="ad-tools">
         <button className="sq" aria-label={t('common.back')} onClick={onClose}><Icon name="back" /></button>
         <span>
+          <LangSwitch className="sq" />
           <button className="sq" aria-label={t('parcel.share')} onClick={() => shareListing(l, brojevi, titleCase(p.ko_name), t)}><Icon name="share" /></button>
           <button className={'sq' + (fav.saved ? ' on' : '')} aria-pressed={fav.saved} aria-label={fav.saved ? t('parcel.following') : t('parcel.follow')} onClick={fav.toggle}><Icon name="bookmark" /></button>
         </span>
       </div>
       <div className="ad">
-        {photos.length ? <Gallery urls={photos} alt={l.title} height={320} /> : <div className="ad-shape"><LandShape geometry={l.geometry} type={l.land_type} height={250} /></div>}
+        {photos.length ? <Gallery urls={photos} alt={l.title} height={320} /> : <div className="ad-shape"><LandShape geometry={(unit && l.building) || l.geometry} type={l.land_type} height={250} /></div>}
         <div className="ad-field">
           <div className="col">
-            <h1>{l.owner_quote ? `„${l.owner_quote}”` : l.title}</h1>
+            <h1>{l.owner_quote ? quoted(l.owner_quote) : l.title}</h1>
             <p>{t('parcel.verified', { name: l.owner_name })}</p>
           </div>
         </div>
-        <button className="walk-btn" onClick={() => onStep('walk')}>
+        {!unit && <button className="walk-btn" onClick={() => onStep('walk')}>
           <span className="col row">
             <LandOutline geometry={l.geometry} size={64} />
             <span><b>{t('walk.title')}</b>{t(plural(min, 'walk.sub.one', 'walk.sub.few', 'walk.sub.many'), { m, n: min })}</span>
           </span>
-        </button>
+        </button>}
         <div className="ad-body col">
-          <section><Courts area={area} /></section>
+          {isRent(l) && <RentFacts rent={l.rent} offer={l} />}
+          {!land && <PropertyFacts type={l.land_type} property={l.property} />}
+          {!unit && <section><Courts area={area} /></section>}
           <section className="facts">
-            <p><b>{t(`land.${l.land_type}`)}</b>{t('parcel.kind')}</p>
+            <p><b>{t(`land.${l.land_type}`)}</b>{t(land ? 'parcel.kind' : 'parcel.kindRealty')}</p>
             <p><b>{brojevi}</b>{t('parcel.number', { ko: titleCase(p.ko_name) })}</p>
-            <p><b>{fmtEur(Math.max(1, Math.round(l.price_eur / area)))}</b>{t('parcel.perM2')}</p>
-            <p><b>{p.buildings.length ? [...new Set(p.buildings.map(titleCase))].join(', ') : p.land_use.map((u) => titleCase(u.name)).join(', ') || '—'}</b>{p.buildings.length ? t('parcel.onIt') : t('parcel.cadastreUse')}</p>
+            {per && <p><b>{isRent(l) ? unitPrice(l.price_eur / per, l, t) : priceOf(Math.max(1, Math.round(l.price_eur / per)), l, t)}</b>{t(isRent(l) && land ? 'parcel.perHa' : land || !l.property.living_m2 ? 'parcel.perM2' : 'parcel.perM2living')}</p>}
+            <p><b>{p.buildings.length ? [...new Set(p.buildings.map(landUseName))].join(', ') : p.land_use.map((u) => landUseName(u.name)).join(', ') || '—'}</b>{p.buildings.length ? t('parcel.onIt') : t('parcel.cadastreUse')}</p>
           </section>
-          <ComparablePrices parcelId={p.id} />
+          <ComparablePrices parcelId={p.id} listingId={l.id} />
           {(l.owner_quote || l.description) && (
             <section>
               {l.owner_quote && <h2>{l.title}</h2>}
               {l.description && <p className="desc">{l.description}</p>}
+              {isEnglish() && <p className="hint">{t('parcel.ownWords')}</p>}
             </section>
           )}
           <StoryTimeline story={l.story} ownerFirst={first} />
@@ -92,21 +103,21 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
             <section>
               <h2>{t('parcel.priceHistory')}</h2>
               {l.price_history.map((h, i) => (
-                <div key={i} className="row between hist"><span>{fmtDate(h.changed_at)}</span>{i === l.price_history.length - 1 ? <b>{fmtEur(h.price_eur)}</b> : <s>{fmtEur(h.price_eur)}</s>}</div>
+                <div key={i} className="row between hist"><span>{fmtDate(h.changed_at)}</span>{i === l.price_history.length - 1 ? <b>{priceOf(h.price_eur, l, t)}</b> : <s>{priceOf(h.price_eur, l, t)}</s>}</div>
               ))}
             </section>
           )}
           <section className="trust">
             <span><Icon name="shield" size={20} />{t('parcel.verifiedHow', { date: fmtDate(l.verified_at) })}</span>
             <span><Icon name="clock" size={20} />{l.reply_hours == null ? t('parcel.replyNew') : l.reply_hours <= 24 ? t('parcel.replyHours', { n: Math.max(1, Math.round(l.reply_hours)) }) : t('parcel.replyDay')}</span>
-            {l.confirmed_at && <span><Icon name="check" size={20} />{t('parcel.confirmedAgo', { when: ago(l.confirmed_at, t) })}</span>}
+            {l.confirmed_at && <span><Icon name="check" size={20} />{t(isRent(l) ? 'parcel.confirmedAgoRent' : 'parcel.confirmedAgo', { when: ago(l.confirmed_at, t) })}</span>}
             <span className="hint">{t('parcel.noAgency')} {t('map.attribution')}.</span>
           </section>
         </div>
       </div>
       <div className="cta-bar">
         <div className="col row">
-          <span><span className="price">{fmtEur(l.price_eur)}</span>{dropped && <s className="hint">{t('parcel.priceWas', { price: fmtEur(l.price_history[0].price_eur) })}</s>}</span>
+          <span><span className="price">{priceOf(l.price_eur, l, t)}</span>{dropped && <s className="hint">{t('parcel.priceWas', { price: priceOf(l.price_history[0].price_eur, l, t) })}</s>}</span>
           <button className="btn" onClick={() => onStep('write')}>{contact(first)}</button>
         </div>
       </div>
@@ -114,27 +125,33 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
   );
 }
 
-const QUICK = ['inquiry.q1', 'inquiry.q2', 'inquiry.q3', 'inquiry.q4'] as const;
+const QUICK = {
+  sale: ['inquiry.q1', 'inquiry.q2', 'inquiry.q3', 'inquiry.q4'],
+  rent: ['inquiry.q1', 'inquiry.q2', 'inquiry.r1', 'inquiry.r2'],
+  lease: ['inquiry.q1', 'inquiry.q2', 'inquiry.r2', 'inquiry.r3'],
+} as const;
 
 function Write({ parcel: p, onBack, onSent }: { parcel: Parcel; onBack: () => void; onSent: (convId: string) => void }) {
   const t = useT();
   const nav = useNavigate();
   const { me } = useSession();
   const l = p.listing!;
+  const land = isLand(l.land_type);
+  const quick = QUICK[!isRent(l) ? 'sale' : land ? 'lease' : 'rent'];
   const [picked, setPicked] = useState<number[]>([]);
   const [own, setOwn] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
   // dok korisnik ne počne pisati sam, poruka se slaže iz odabranih pitanja
-  const msg = own ?? t('inquiry.greeting') + lower(picked.length ? picked.map((i) => t(QUICK[i])).join(' ') : t('inquiry.default'));
+  const msg = own ?? t('inquiry.greeting') + lower(picked.length ? picked.map((i) => t(quick[i])).join(' ') : t(land ? 'inquiry.default' : 'inquiry.defaultRealty'));
   const toggle = (i: number) => {
-    if (own !== null) { setOwn(`${own.trimEnd()}\n${t(QUICK[i])}`); setPicked((x) => [...new Set([...x, i])]); return; }
+    if (own !== null) { setOwn(`${own.trimEnd()}\n${t(quick[i])}`); setPicked((x) => [...new Set([...x, i])]); return; }
     setPicked((x) => (x.includes(i) ? x.filter((y) => y !== i) : [...x, i]));
   };
 
   const send = async () => {
-    if (!me) { nav(`/profil?next=${encodeURIComponent(`/?cestica=${p.id}`)}`); return; }
+    if (!me) { nav(`/profil?next=${encodeURIComponent(`/?cestica=${p.id}&oglas=${l.id}`)}`); return; }
     setBusy(true); setError(null);
     try {
       const r = await api<{ conversationId: string }>(`/api/listings/${l.id}/inquiries`, { body: { body: msg.trim() } });
@@ -149,7 +166,7 @@ function Write({ parcel: p, onBack, onSent }: { parcel: Parcel; onBack: () => vo
         <h1>{t('inquiry.quick')}</h1>
         <p>{t('inquiry.to', { name: l.owner_name.split(' ')[0] })}</p>
         <div className="choices">
-          {QUICK.map((k, i) => <button key={k} aria-pressed={picked.includes(i)} onClick={() => toggle(i)}>{t(k)}</button>)}
+          {quick.map((k, i) => <button key={k} aria-pressed={picked.includes(i)} onClick={() => toggle(i)}>{t(k)}</button>)}
         </div>
         <div className="field">
           <label htmlFor="msg">{t('inquiry.message')}</label>

@@ -1,4 +1,8 @@
+import { isEnglish } from '../i18n/locale';
+import { serverText } from '../i18n/server';
 import type { LandType, SideNote } from './land';
+import type { Property } from './property';
+import type { Deal, Rent } from './deal';
 
 const TOKEN_KEY = 'zemljica.token';
 
@@ -11,7 +15,7 @@ export const setToken = (t: string | null) => {
 };
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string) { super(isEnglish() ? serverText(message) : message); }
 }
 
 export const DEMO = import.meta.env.VITE_DEMO === '1';
@@ -63,42 +67,44 @@ export interface DayNotes { morning: string; noon: string; evening: string }
 export interface PricePoint { price_eur: number; changed_at: string }
 export interface LandUse { name: string; area_m2: number }
 export interface ParcelListing {
-  id: string; kind: 'zemljiste' | 'kuca'; title: string; description: string; price_eur: number;
+  id: string; kind: 'zemljiste' | 'kuca' | 'nekretnina'; title: string; description: string; deal: Deal; rent: Rent; price_eur: number;
   verified_at: string; owner_name: string; parcels: { id: number; broj: string; area_m2: number }[];
-  owner_quote: string | null; notes: Note[]; story: StoryItem[]; day: DayNotes | null; land_type: LandType; sides: SideNote[]; photos: string[]; updated_at: string; geometry: GeoJSON.Geometry;
-  confirmed_at: string | null; created_at: string; price_history: PricePoint[]; reply_hours: number | null;
+  owner_quote: string | null; notes: Note[]; story: StoryItem[]; day: DayNotes | null; land_type: LandType; property: Property; sides: SideNote[]; photos: string[]; updated_at: string; geometry: GeoJSON.Geometry;
+  confirmed_at: string | null; created_at: string; price_history: PricePoint[]; reply_hours: number | null; building?: GeoJSON.Geometry | null;
 }
+/** Oglas u popisu čestice na kojoj ih je više (stanovi u istoj zgradi). */
+export interface ListingBrief { id: string; title: string; land_type: LandType; deal: Deal; price_eur: number; property: Property }
 export interface Parcel {
   id: number; broj: string; area_m2: number; land_use: LandUse[]; ko_id: number; ko_name: string; data_updated: string | null;
-  geometry: GeoJSON.MultiPolygon; lng: number; lat: number; buildings: string[]; listing: ParcelListing | null;
+  geometry: GeoJSON.MultiPolygon; lng: number; lat: number; buildings: string[]; listing: ParcelListing | null; listings?: ListingBrief[];
   interest_count: number; i_am_interested: boolean; offline?: boolean;
   open_to_sell?: { id: string; name: string; exchange: boolean }[]; my_land?: { mode: LandMode; min_price_eur: number | null; exchange: boolean } | null;
   public_asset?: PublicAsset;
 }
 export interface Ko { id: number; name: string; data_updated: string | null; west: number; south: number; east: number; north: number; parcels: number }
-export interface LiveListing { id: string; kind: 'zemljiste' | 'kuca'; land_type: LandType; geometry: GeoJSON.Geometry; title: string; price_eur: number; lng: number; lat: number; parcel_id: number; parcel_ids: number[]; area_m2: number; use: string | null }
+export interface LiveListing { id: string; kind: 'zemljiste' | 'kuca' | 'nekretnina'; land_type: LandType; property: Property; building: GeoJSON.Geometry | null; geometry: GeoJSON.Geometry; title: string; deal: Deal; price_eur: number; lng: number; lat: number; parcel_id: number; parcel_ids: number[]; area_m2: number; use: string | null }
 export interface Me { id: string; email: string; display_name: string; role: 'user' | 'admin'; unread: number; notifications: number; has_recovery?: boolean }
 export interface Listing {
-  id: string; owner_id: string; kind: 'zemljiste' | 'kuca'; title: string; description: string; price_eur: number;
+  id: string; owner_id: string; kind: 'zemljiste' | 'kuca' | 'nekretnina'; title: string; description: string; deal: Deal; rent: Rent; price_eur: number;
   status: 'draft' | 'pending_review' | 'approved' | 'rejected' | 'paused' | 'sold'; review_note: string | null;
   verified_at: string | null; paid_until: string | null; is_live: boolean;
-  owner_quote: string | null; notes: Note[]; story: StoryItem[]; day: DayNotes | null; land_type: LandType; sides: SideNote[]; photos: string[]; updated_at: string; geometry: GeoJSON.Geometry;
-  confirmed_at: string | null; confirm_days: number; price_history: PricePoint[]; interest_count: number;
+  owner_quote: string | null; notes: Note[]; story: StoryItem[]; day: DayNotes | null; land_type: LandType; property: Property; sides: SideNote[]; photos: string[]; updated_at: string; geometry: GeoJSON.Geometry;
+  unit_label: string | null; confirmed_at: string | null; confirm_days: number; price_history: PricePoint[]; interest_count: number;
   parcels: { id: number; broj: string; area_m2: number; ko_name: string }[];
   documents: { id: string; doc_type: 'osobna' | 'zk_izvadak' | 'punomoc'; file_name: string; uploaded_at: string }[];
 }
 export interface ConversationSummary {
-  id: string; listing_id: string | null; parcel_id?: number | null; private?: boolean; ended_at?: string | null; listing_title: string; price_eur: number | null; land_type: LandType; i_am_owner: boolean; other_name: string;
+  id: string; listing_id: string | null; parcel_id?: number | null; private?: boolean; ended_at?: string | null; listing_title: string; price_eur: number | null; land_type: LandType; deal: Deal; i_am_owner: boolean; other_name: string;
   parcel_broj: string; last_body: string; last_at: string; unread: number; reply_due: string | null;
 }
 export interface Message { id: string; body: string; created_at: string; read_at: string | null; mine: boolean }
 export interface Conversation {
-  id: string; listing_id: string | null; listing_title: string; price_eur: number | null; land_type: LandType; i_am_owner: boolean; other_name: string; messages: Message[];
+  id: string; listing_id: string | null; listing_title: string; price_eur: number | null; land_type: LandType; deal: Deal; i_am_owner: boolean; other_name: string; messages: Message[];
   parcel_id?: number | null; private?: boolean; ended_at?: string | null; blocked?: boolean; i_blocked?: boolean;
 }
-export interface SavedSearch { id: string; name: string; kind: string | null; land_use: string | null; land_type: LandType | null; max_price: number | null; area: GeoJSON.Polygon | null; matches: number; created_at: string }
+export interface SavedSearch { id: string; name: string; deal: Deal; kind: string | null; land_use: string | null; land_type: LandType | null; max_price: number | null; area: GeoJSON.Polygon | null; matches: number; created_at: string }
 export interface Notification { id: string; kind: string; title: string; listing_id: string | null; parcel_id: number | null; read_at: string | null; created_at: string }
-export interface Favorite { id: number; broj: string; area_m2: number; ko_name: string; geometry: GeoJSON.Geometry; price_eur: number | null; land_type: LandType | null; owner_name: string | null }
+export interface Favorite { id: number; broj: string; area_m2: number; ko_name: string; geometry: GeoJSON.Geometry; price_eur: number | null; land_type: LandType | null; deal: Deal | null; owner_name: string | null }
 
 // ---- tržište (prema Ivanovoj Zemljici) ----
 export type LandMode = 'curious' | 'private' | 'public';

@@ -76,7 +76,7 @@ export function LeadReplyScreen() {
           <p className="hint">{step === 'parcel' ? t('reply.tapParcel') : t('reply.tapEntrance', { m: info.near_m })}</p>
           <MiniMap className="tall" center={info.lng != null && info.lat != null ? [info.lng, info.lat] : [brand.defaultView.lng, brand.defaultView.lat]} zoom={info.lng != null ? 16 : 13}
             highlight={parcel?.geometry ?? null} points={entrance ? [entrance] : []} onClick={tap} label={t('reply.map')} />
-          {parcel && <p><b>k.č. {parcel.broj}</b>, K.O. {titleCase(parcel.ko_name)}, {fmtArea(parcel.area_m2)}</p>}
+          {parcel && <p><b>{t('parcel.no', { broj: parcel.broj })}</b>, {t('parcel.ko', { ko: titleCase(parcel.ko_name) })}, {fmtArea(parcel.area_m2)}</p>}
           {far && <p className="alert-text" role="alert">{t('reply.far', { m: info.near_m })}</p>}
           {step === 'parcel'
             ? <button className="btn btn-block" disabled={!parcel} onClick={() => setStep('entrance')}>{t('reply.next')}</button>

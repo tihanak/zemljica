@@ -12,8 +12,15 @@ export type Pt = [number, number];
 /** Prvi prsten je vanjski, ostali su rupe. */
 export type Rings = Pt[][];
 
-/** Vrste koje vlasnik može odabrati, redom kao na karti. */
-export const LAND_TYPES: LandType[] = ['maslinik', 'vocnjak', 'vinograd', 'oranica', 'livada', 'suma', 'kuca'];
+/** Vrste koje vlasnik može odabrati, redom kao na karti: zemljišta, pa nekretnine. */
+export const LAND_TYPES: LandType[] = ['maslinik', 'vocnjak', 'vinograd', 'oranica', 'livada', 'suma'];
+export const REALTY_TYPES: LandType[] = ['kuca', 'stan', 'vikendica', 'stara', 'imanje', 'poslovni', 'hala', 'turizam', 'zgrada', 'garaza'];
+export const ALL_TYPES: LandType[] = [...LAND_TYPES, ...REALTY_TYPES];
+export const isLand = (t: LandType) => LAND_TYPES.includes(t);
+/** Dio zgrade (poseban dio nekretnine): na jednoj čestici ih može biti više, a oglas ne zauzima cijelu česticu. */
+export const UNIT_TYPES: LandType[] = ['stan', 'poslovni', 'garaza'];
+export const isUnit = (t: LandType) => UNIT_TYPES.includes(t);
+export const kindOf = (t: LandType) => (isLand(t) ? 'zemljiste' : t === 'kuca' ? 'kuca' : 'nekretnina') as 'zemljiste' | 'kuca' | 'nekretnina';
 
 /** Pločice filtra na karti: maslinik i voćnjak dijele boju, pa dijele i pločicu. */
 export const LAND_GROUPS: { key: LandType; types: LandType[] }[] = [
@@ -22,8 +29,18 @@ export const LAND_GROUPS: { key: LandType; types: LandType[] }[] = [
   { key: 'oranica', types: ['oranica'] },
   { key: 'livada', types: ['livada'] },
   { key: 'suma', types: ['suma'] },
-  { key: 'kuca', types: ['kuca'] },
 ];
+/** Drugi red pločica: nekretnine. */
+export const REALTY_GROUPS: { key: LandType; types: LandType[] }[] = [
+  { key: 'kuca', types: ['kuca', 'vikendica', 'stara', 'imanje'] },
+  { key: 'stan', types: ['stan'] },
+  { key: 'poslovni', types: ['poslovni', 'hala', 'turizam', 'zgrada'] },
+  { key: 'garaza', types: ['garaza'] },
+];
+export const GROUPS = [...LAND_GROUPS, ...REALTY_GROUPS];
+/** Ista pravila kao land_matches() u api/migrations/013_property_types.sql. */
+export const landMatches = (wanted: LandType, actual: LandType) =>
+  wanted === actual || !!GROUPS.find((g) => g.key === wanted)?.types.includes(actual) || (wanted === 'vocnjak' && actual === 'maslinik');
 
 /** CSS varijable --c (ploha) i --t (tekst na njoj). Bez vrste: bijelo i tinta. */
 export const landStyle = (t?: LandType | null): CSSProperties =>
@@ -128,7 +145,7 @@ const MAX_MARKS = 420;
 
 /** `unit` = koliko jedinica crteža ima jedan metar. Velike čestice dobivaju rjeđi i krupniji uzorak. */
 export function marksOf(rings: Rings, type: LandType, unit = 1): Marks {
-  if (!rings.length || type === 'kuca') return NONE;
+  if (!rings.length || !isLand(type)) return NONE;
   const a = axis(rings[0]), q = rings.map((r) => r.map((p) => turn(p, -a))), [x0, y0, x1, y1] = box(q[0]);
   const rows = type === 'vinograd' || type === 'oranica';
   const base = type === 'vinograd' ? 5 : type === 'suma' ? 8 : 9;

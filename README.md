@@ -1,4 +1,6 @@
-# zemljica by Landkin
+# zemljica
+
+Na engleskom se aplikacija zove **Kinland** (isti znak, svoj natpis i slogan). Jezik se mijenja jednim dodirom u zaglavlju, na uvodu, u profilu ili poveznicom s `?lang=en`. Hrvatski su tekstovi u `web/src/i18n/hr.ts`, a engleski u `en.ts`; provjera tipova ne prolazi ako prijevod nedostaje. Greške i obavijesti poslužitelja prevodi `web/src/i18n/server.ts`, a nazive iz katastra `landUse.ts`. Ono što vlasnik sam napiše ostaje na jeziku na kojem je napisano.
 
 Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš česticu, vidiš je li na prodaju i pišeš izravno provjerenom vlasniku. Bez agencija i bez provizije. **Osnovni oglas je besplatan zauvijek**; dodatne mogućnosti (isticanje, više fotografija, izvještaj o čestici) bit će neobavezni plaćeni dodaci.
 
@@ -20,6 +22,8 @@ Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš č
 | Vlasnikova rečenica, bilješke nacrtane prstom po obliku čestice | gotovo |
 | Galerija fotografija (do 10 u besplatnom oglasu), prikaz preko cijelog ekrana | gotovo (pohrana na disku poslužitelja) |
 | Vrsta zemlje uz oglas, filtar po vrsti na karti, „Obiđi među" s vlasnikovim opisima strana | gotovo |
+| Nekretnine: kuća, stan, vikendica, stara kuća, seosko imanje, poslovni prostor, hala, turistički objekt, cijela zgrada, garaža; podaci o nekretnini (površina, sobe, kat, energetski razred...), više oglasa u istoj zgradi (migracija 013) | gotovo |
+| Svaki filtar se poništava dodirom, „Poništi sve", gumb „Natrag" na svim zaslonima koji čuva pretragu i pogled na kartu | gotovo |
 | Besplatan osnovni oglas | gotovo; pretplata ostaje u kodu, uključuje se s `SUBSCRIPTIONS_ENABLED=true` |
 | Spremljene čestice, HR/EN sučelje, rad kao instalirana aplikacija (PWA) | gotovo |
 | Obavijesti e-mailom | samo zapis u log |
@@ -92,7 +96,8 @@ api/   Node + Fastify + PostgreSQL/PostGIS
 web/   React + MapLibre GL + Vite PWA
   src/brand.ts              ime, boje, fontovi, početni prikaz karte, podloga
   src/i18n/                 tekstovi (hr, en)
-  src/lib/land.ts           vrste zemlje, strane čestice i njihove duljine
+  src/lib/land.ts           vrste zemlje i nekretnina, strane čestice i njihove duljine
+  src/lib/property.ts       podaci o nekretnini: koja polja ima koja vrsta
   src/lib/saleLayer.ts      obojene čestice na prodaju i cijene na karti
   src/screens/              Karta, Oglas, Spremljeno, Prodajem, Poruke, Profil, Admin
   src/lib/demo.ts           oponašanje API-ja za pregled (VITE_DEMO=1)

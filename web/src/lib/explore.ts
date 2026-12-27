@@ -1,4 +1,6 @@
+import { locale } from '../i18n';
 import { DEMO } from './api';
+import type { Deal } from './deal';
 /**
  * Istraživanje karte (prema Ivanovoj Zemljici): krug pretrage, zračne snimke DGU-a,
  * susjedne čestice i izvoz. Geometriju dijele sučelje i pregled bez poslužitelja.
@@ -6,12 +8,12 @@ import { DEMO } from './api';
 import { polys, type Poly } from './geo';
 
 // ---------- tipovi odgovora poslužitelja ----------
-export interface RadiusItem { id: string; title: string; kind: 'zemljiste' | 'kuca'; land_type: string; price_eur: number; area_m2: number; parcel_id: number; use: string | null; lng: number; lat: number; dist_m: number }
+export interface RadiusItem { id: string; title: string; kind: 'zemljiste' | 'kuca' | 'nekretnina'; land_type: string; deal: Deal; price_eur: number; area_m2: number | null; parcel_id: number; use: string | null; lng: number; lat: number; dist_m: number }
 export interface RadiusResult { total: number; items: RadiusItem[] }
 export interface Neighbour { id: number; broj: string; area_m2: number; use: string | null; shared_m: number; geometry: Poly }
 export interface ParcelGroup { parcels: { id: number; broj: string; area_m2: number; ko_name: string }[]; area_m2: number; geometry: Poly }
 export interface Comparables {
-  use: string | null; count: number; enough: boolean;
+  use: string | null; deal: Deal; land_type: string | null; count: number; enough: boolean;
   median_eur_m2: number | null; min_eur_m2: number | null; max_eur_m2: number | null; this_eur_m2: number | null;
   items: { id: string; title: string; price_eur: number; area_m2: number; dist_m: number; parcel_id: number }[];
 }
@@ -47,7 +49,7 @@ export function circle(center: [number, number], radiusM: number, steps = 72): G
   }
   return { type: 'Polygon', coordinates: [ring] };
 }
-export const fmtDistance = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toLocaleString('hr-HR', { maximumFractionDigits: 1 })} km`);
+export const fmtDistance = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })} km`);
 
 /** Duljina zajedničkog ruba dviju čestica u metrima (preklapanje kolinearnih stranica). */
 export function sharedEdge(a: Poly, b: Poly): number {
