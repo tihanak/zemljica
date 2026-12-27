@@ -554,7 +554,7 @@ export function MapScreen({ active }: { active: boolean }) {
           <div className={'where' + (selling ? '' : ' browse')}>
             {selling ? <><BackButton onClick={goBack} /><h1>{t('map.pickMine')}</h1></> : <><h1>{place}</h1><DealToggle mode="search" value={deal} onChange={setDeal} /></>}
             {!selling && <button className="map-search" onClick={() => { setSearchTab(undefined); setSearch(true); }}>
-              <Icon name="search" size={22} /><span>{t('search.bar')}</span><small>{t('search.barFilters')}</small>
+              <i><Icon name="search" size={22} /></i><span>{t('search.bar')}</span><small>{t('search.barFilters')}</small>
             </button>}
             <p role="status">{notice ?? (center.zoom < MIN_PARCEL_ZOOM ? t('map.zoomIn') : selling ? t('map.pickMineText') : group ? `${countText(visible.length)}, ${groupName(group).toLowerCase()}` : countText(onMap.length))}</p>
           </div>
@@ -632,8 +632,8 @@ export function MapScreen({ active }: { active: boolean }) {
       </div>
 
       {!sel && !selling && !drawing && filters.length > 0 && (
-        <div className="active-filters" role="group" aria-label={t('filters.active')}>
-          {filters.map((f) => <button key={f.key} className="fchip" aria-label={t('filters.remove', { what: f.label })} onClick={f.clear}>{f.label}<Icon name="close" size={16} /></button>)}
+        <div className={'active-filters' + (filters.length === 1 && group ? ' only-group' : '')} role="group" aria-label={t('filters.active')}>
+          {filters.map((f) => <button key={f.key} className="fchip" style={f.key === 'group' ? landStyle(GROUPS.find((g) => g.key === group)?.types[0]) : undefined} aria-label={t('filters.remove', { what: f.label })} onClick={f.clear}>{f.label}<Icon name="close" size={16} /></button>)}
           <button className="fclear" onClick={clearAll}>{t('filters.clearAll')}</button>
         </div>
       )}

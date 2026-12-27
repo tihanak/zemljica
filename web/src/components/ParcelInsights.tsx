@@ -14,7 +14,7 @@ import { dateOfDay, dayOfYear, sunDay } from '../lib/sun';
 import { Icon } from './Icon';
 import { propertyLine, type Property } from '../lib/property';
 import { priceOf, type Deal } from '../lib/deal';
-import { REALTY_TYPES } from '../lib/land';
+import { landStyle, REALTY_TYPES, type LandType } from '../lib/land';
 import type { MessageKey } from '../i18n/hr';
 
 export interface Terrain { slope_pct: number; aspect_deg: number | null; elev_min: number; elev_max: number }
@@ -162,17 +162,18 @@ export function SimilarShapes({ parcel: p, onClose, onOpen }: { parcel: Parcel; 
   );
 }
 
+/** Popis nađenih: ono što je u ponudi ima boju svoje vrste i cijenu kao na karti, ostale čestice su bijele. */
 export function FoundList({ items, onOpen }: { items: FoundParcel[]; onOpen: (id: number, listingId?: string) => void }) {
   const t = useT();
   return (
     <div className="lines found">
       {items.map((x) => (
-        <button key={x.id} className="row between" onClick={() => onOpen(x.id, x.listing?.id)}>
+        <button key={x.id} className={'row between' + (x.listing ? ' offer' : '')} style={x.listing ? landStyle(x.land_type as LandType) : undefined} onClick={() => onOpen(x.id, x.listing?.id)}>
           <span className="grow"><b>{x.listing ? x.listing.title : t('parcel.no', { broj: x.broj })}</b>
             <small>{[propertyLine(x.listing?.property, t) || fmtArea(x.area_m2), (REALTY_TYPES as string[]).includes(x.land_type) && x.listing ? t(`land.${x.land_type}` as MessageKey) : x.use && landUseName(x.use), t('parcel.ko', { ko: x.ko_name.charAt(0) + x.ko_name.slice(1).toLowerCase() }),
               x.slope_pct != null && t('terrain.slopeShort', { n: x.slope_pct.toLocaleString(locale()) }), x.minutes != null && t('find.minutes', { n: x.minutes }),
               x.distance_m != null && km(x.distance_m), !!x.listing?.more && t('units.more', { n: x.listing.more })].filter(Boolean).join(' · ')}</small></span>
-          {x.score != null ? <b>{x.score} %</b> : x.listing ? <b>{priceOf(x.listing.price_eur, { deal: x.listing.deal, land_type: x.land_type }, t)}</b> : null}
+          {x.score != null ? <b>{x.score} %</b> : x.listing ? <b className="found-price">{priceOf(x.listing.price_eur, { deal: x.listing.deal, land_type: x.land_type }, t)}</b> : null}
         </button>
       ))}
     </div>

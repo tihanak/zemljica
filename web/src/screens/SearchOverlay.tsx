@@ -3,7 +3,7 @@ import type { MessageKey } from '../i18n/hr';
 import { useKept } from '../lib/kept';
 import { fmtArea, useT, locale } from '../i18n';
 import { api, DEMO, type AddressHit, type Ko } from '../lib/api';
-import { LAND_TYPES, landStyle, REALTY_TYPES, type LandType } from '../lib/land';
+import { ALL_TYPES, LAND_TYPES, landStyle, REALTY_TYPES, type LandType } from '../lib/land';
 import { DealToggle } from '../components/DealFields';
 import type { Deal } from '../lib/deal';
 import { Icon } from '../components/Icon';
@@ -99,14 +99,14 @@ export function intentQuery(i: Intent, near?: [number, number]) {
     minRooms: i.minRooms, minLiving: i.minLiving, maxLiving: i.maxLiving, aspect: i.aspect, amenities: i.amenities, listedOnly: i.listedOnly, sort: i.sort ?? 'best', limit: 30 };
 }
 
-/** Uključeni filtar: oznaka s × koja ga poništava. */
+/** Uključeni filtar: oznaka s × koja ga poništava. Vrsta zemlje i nekretnine nosi svoju boju, ostalo plavu iz zaglavlja. */
 interface Active { key: string; label: string; next: () => void }
 function ActiveFilters({ items, onClear }: { items: Active[]; onClear: () => void }) {
   const t = useT();
   if (!items.length) return null;
   return (
     <div className="active-filters in-form" role="group" aria-label={t('filters.active')}>
-      {items.map((c) => <button key={c.key} type="button" className="fchip" aria-label={t('filters.remove', { what: c.label })} onClick={c.next}>{c.label}<Icon name="close" size={16} /></button>)}
+      {items.map((c) => <button key={c.key} type="button" className="fchip" style={(ALL_TYPES as string[]).includes(c.key) ? landStyle(c.key as LandType) : undefined} aria-label={t('filters.remove', { what: c.label })} onClick={c.next}>{c.label}<Icon name="close" size={16} /></button>)}
       <button type="button" className="fclear" onClick={onClear}>{t('filters.clearAll')}</button>
     </div>
   );
@@ -259,8 +259,8 @@ function ShapeSketch({ near, onPick }: { near?: [number, number]; onPick: Pick }
       </div>
       <label className="label">{t('sketch.match', { n: match })}<input type="range" min={60} max={95} step={5} value={match} onChange={(e) => setMatch(Number(e.target.value))} /></label>
       <div className="row pair">
-        <label className="label">{t('sketch.minArea')}<input inputMode="numeric" value={minA} onChange={(e) => setMinA(e.target.value)} /></label>
-        <label className="label">{t('sketch.maxArea')}<input inputMode="numeric" value={maxA} onChange={(e) => setMaxA(e.target.value)} /></label>
+        <label className="label">{t('sketch.minArea')}<input inputMode="numeric" placeholder={t('filters.any')} value={minA} onChange={(e) => setMinA(e.target.value)} /></label>
+        <label className="label">{t('sketch.maxArea')}<input inputMode="numeric" placeholder={t('filters.any')} value={maxA} onChange={(e) => setMaxA(e.target.value)} /></label>
       </div>
       <button type="button" className="btn" disabled={busy || pts.length < 3 || !near} onClick={go}>{busy ? t('common.loading') : t('sketch.go')}</button>
       <span className="hint">{t('sketch.note')}</span>
@@ -363,7 +363,7 @@ function FilterFinder({ kos, near, view, area, deal, onDeal, onPick, onShow, onD
       <span className="label">{label}</span>
       <div className="type-chips" role="group" aria-label={label}>
         {list.map((k) => (
-          <button key={k} type="button" aria-pressed={types.includes(k)} style={types.includes(k) ? landStyle(k) : undefined}
+          <button key={k} type="button" aria-pressed={types.includes(k)} style={landStyle(k)}
             onClick={() => setTypes((x) => (x.includes(k) ? x.filter((y) => y !== k) : [...x, k]))}>{t(`land.${k}`)}{types.includes(k) && <Icon name="close" size={14} />}</button>
         ))}
       </div>
@@ -465,10 +465,11 @@ export function SearchOverlay({ kos, near, view, area, deal, onDeal, start, onCl
   const t = useT();
   const [tab, setTab] = useKept<Tab>('search.tab', 'words', start);
   return (
-    <section className="overlay" role="dialog" aria-modal="true" aria-label={t('search.title')}>
+    <section className="overlay search-screen" role="dialog" aria-modal="true" aria-label={t('search.title')}>
       <div className="overlay-head">
         <button onClick={onClose} aria-label={t('common.back')} className="sq"><Icon name="back" /></button>
-        <div className="t"><h1>{t('search.title')}</h1></div>
+        <div className="t grow"><h1>{t('search.title')}</h1></div>
+        <img src="/logo/znak.svg" alt="" className="search-mark" />
       </div>
       <div className="search-tabs" role="tablist">
         {(['words', 'filters', 'shape', 'place'] as Tab[]).map((k) => (
