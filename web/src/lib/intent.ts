@@ -25,6 +25,8 @@ export interface Intent {
   aspect?: 'N' | 'E' | 'S' | 'W';
   amenities?: Partial<Record<PoiKind, number>>;
   listedOnly?: boolean;
+  /** vlasnik uz prodaju prihvaća i zamjenu */
+  exchange?: boolean;
   sort?: 'best' | 'small' | 'large' | 'near' | 'cheap';
 }
 
@@ -134,6 +136,7 @@ export function parseIntent(raw: string, places: Place[]): Intent {
     if (m || re.test(t)) (out.amenities ??= {})[kind] = m ? Number(m[1].replace(',', '.')) : km;
   }
   if (/\b(na prodaju|oglas\w*|for sale|listed)\b/.test(t)) out.listedOnly = true;
+  if (out.deal !== 'najam' && /\b(zamjen\w*|zamijen\w*|mijenja\w*|kompenzacij\w*|exchange|swap\w*|part[- ]exchange)\b/.test(t)) out.exchange = true;
   if (/\bnajvec\w*|\blargest|\bbiggest/.test(t)) out.sort = 'large';
   else if (/\bnajmanj\w*|\bsmallest/.test(t)) out.sort = 'small';
   else if (/\bnajjeftinij\w*|\bcheapest/.test(t)) out.sort = 'cheap';

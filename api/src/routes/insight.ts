@@ -90,6 +90,8 @@ const Find = z.object({
   /** državna imovina (SRDI i ručno isključene) se ne nudi; isključivanje se može ugasiti */
   includePublic: z.boolean().optional(),
   listedOnly: z.boolean().optional(),
+  /** samo oglasi čiji vlasnik uz prodaju prihvaća i zamjenu */
+  exchange: z.boolean().optional(),
   /** podaci iz oglasa nekretnine: stambena površina i broj soba */
   minLiving: z.number().min(0).optional(),
   maxLiving: z.number().min(0).optional(),
@@ -226,6 +228,7 @@ export async function find(f: FindQuery, similar?: { similarTo: number; radiusM:
     f.minLiving != null && `(ll.property->>'living_m2')::numeric >= ${P(f.minLiving)}`,
     f.maxLiving != null && `(ll.property->>'living_m2')::numeric <= ${P(f.maxLiving)}`,
     f.minRooms != null && `(ll.property->>'rooms')::numeric >= ${P(f.minRooms)}`,
+    f.exchange && 'll.exchange',
   ].filter((x): x is string => !!x);
   let distance = 'NULL::float8';
   if (similar) {

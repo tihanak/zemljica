@@ -14,7 +14,7 @@ async function optionalUser(req: any): Promise<string | undefined> {
 
 /** Podaci o javnom oglasu na čestici (ako postoji). */
 const LISTING_FOR_PARCEL = `
-  SELECT l.id, l.kind, l.title, l.description, l.deal, l.rent, l.price_eur, l.verified_at, u.display_name AS owner_name,
+  SELECT l.id, l.kind, l.title, l.description, l.deal, l.rent, l.exchange, l.exchange_note, l.price_eur, l.verified_at, u.display_name AS owner_name,
          l.owner_quote, l.notes, l.story, l.day, l.land_type, l.property, l.sides, l.confirmed_at, l.created_at,
          (SELECT coalesce(json_agg(json_build_object('price_eur', h.price_eur, 'changed_at', h.changed_at) ORDER BY h.changed_at), '[]') FROM listing_price h WHERE h.listing_id = l.id) AS price_history,
          (SELECT round(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM r.first_reply - r.first_msg) / 3600)::numeric, 1)

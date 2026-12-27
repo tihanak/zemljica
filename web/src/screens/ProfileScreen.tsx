@@ -6,6 +6,7 @@ import { api, DEMO } from '../lib/api';
 import { toast } from '../lib/toast';
 import { useSession } from '../lib/session';
 import { TopBar } from '../components/TopBar';
+import { ToolLinks } from './ToolsScreens';
 import { Icon } from '../components/Icon';
 
 function AuthForm() {
@@ -167,6 +168,10 @@ export function ProfileScreen() {
             {DEMO && <button className="btn alt" onClick={async () => { (await import('../lib/demo')).resetDemo(); location.reload(); }}>{t('demo.reset')}</button>}
           </div>
         )}
+        <div className="card">
+          <h3>{t('guides.title')}</h3>
+          <ToolLinks />
+        </div>
         <div className="card">
           <span className="label">{t('profile.language')}</span>
           <LangChoice />
