@@ -57,13 +57,13 @@ describe('nekretnine', () => {
     a = r.body.id;
   });
 
-  it('bez energetskog razreda oglas ne ide na provjeru', async () => {
-    await q(`INSERT INTO verification_document (listing_id, doc_type, file_name, stored_path, mime_type) VALUES ($1, 'osobna', 'o', 'o', 'application/pdf'), ($1, 'zk_izvadak', 'z', 'z', 'application/pdf')`, [a]);
-    const no = await call('POST', `/api/listings/${a}/submit`, owner, {});
+  it('bez energetskog razreda oglas se ne može objaviti', async () => {
+    await q('UPDATE app_user SET phone = $2 WHERE id = (SELECT owner_id FROM listing WHERE id = $1)', [a, `+38595${String(Date.now()).slice(-7)}`]);
+    const no = await call('POST', `/api/listings/${a}/publish`, owner, { ownerName: 'Vlasnik Testić' });
     expect(no.status).toBe(400);
     expect(no.body.error).toContain('energetski razred');
     expect((await call('PATCH', `/api/listings/${a}`, owner, { property: { living_m2: 45, rooms: 2, floor: 0, energy: 'C' } })).status).toBe(200);
-    expect((await call('POST', `/api/listings/${a}/submit`, owner, {})).status).toBe(200);
+    expect((await call('POST', `/api/listings/${a}/publish`, owner, { ownerName: 'Vlasnik Testić' })).status).toBe(200);
     await publish(a);
   });
 

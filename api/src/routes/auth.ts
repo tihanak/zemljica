@@ -33,7 +33,7 @@ export async function authRoutes(app: FastifyInstance) {
   app.post('/api/auth/login', async (req) => {
     const body = Login.parse(req.body);
     const u = await one('SELECT id, email, display_name, role, password_hash, token_version FROM app_user WHERE email = $1', [body.email]);
-    if (!u || !(await bcrypt.compare(body.password, u.password_hash))) throw new HttpError(401, 'Pogrešan e-mail ili lozinka');
+    if (!u?.password_hash || !(await bcrypt.compare(body.password, u.password_hash))) throw new HttpError(401, 'Pogrešan e-mail ili lozinka');
     delete u.password_hash;
     const token = sign(u);
     delete u.token_version;
@@ -41,7 +41,7 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   app.get('/api/me', { preHandler: requireUser }, async (req) => {
-    const u = await one('SELECT id, email, display_name, role, created_at, recovery_issued_at IS NOT NULL AS has_recovery FROM app_user WHERE id = $1', [req.user.id]);
+    const u = await one('SELECT id, email, phone, display_name, role, created_at, password_hash IS NOT NULL AS has_password, recovery_issued_at IS NOT NULL AS has_recovery FROM app_user WHERE id = $1', [req.user.id]);
     if (!u) throw new HttpError(401, 'Prijavi se ponovno');
     const unread = await one<{ n: number }>(
       `SELECT count(*)::int AS n FROM message m

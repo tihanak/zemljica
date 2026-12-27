@@ -2,7 +2,7 @@
 
 Na engleskom se aplikacija zove **Kinland** (isti znak, svoj natpis i slogan). Jezik se mijenja jednim dodirom u zaglavlju, na uvodu, u profilu ili poveznicom s `?lang=en`. Hrvatski su tekstovi u `web/src/i18n/hr.ts`, a engleski u `en.ts`; provjera tipova ne prolazi ako prijevod nedostaje. Greške i obavijesti poslužitelja prevodi `web/src/i18n/server.ts`, a nazive iz katastra `landUse.ts`. Ono što vlasnik sam napiše ostaje na jeziku na kojem je napisano.
 
-Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš česticu, vidiš je li na prodaju i pišeš izravno provjerenom vlasniku. Bez agencija i bez provizije. **Osnovni oglas je besplatan zauvijek**; dodatne mogućnosti (isticanje, više fotografija, izvještaj o čestici) bit će neobavezni plaćeni dodaci.
+Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš česticu, vidiš je li na prodaju i pišeš izravno vlasniku. Bez agencija i bez provizije. **Osnovni oglas je besplatan zauvijek**; dodatne mogućnosti (isticanje, više fotografija, izvještaj o čestici) bit će neobavezni plaćeni dodaci.
 
 **Pregled na mobitelu** (bez poslužitelja, isječak stvarnog katastra Varaždina, izmišljeni primjeri oglasa): https://claude.ai/artifact/KKMPDZLruPQVdgPSa57Xsy (prethodni dizajn, Zemljica 2: https://claude.ai/artifact/3GBs9X2ra7nUxbatT2DuEh)
 
@@ -18,7 +18,8 @@ Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš č
 | Kartica čestice: k.č., k.o., površina, način uporabe, zgrade, oznaka „na prodaju", cijena | gotovo |
 | Upit vlasniku i poruke unutar aplikacije (e-mail i telefon ostaju skriveni) | gotovo |
 | Oglas vlasnika na jednu ili više čestica | gotovo |
-| Provjera vlasništva: učitavanje osobne i ZK izvatka, ručna provjera u adminu | gotovo (ručno) |
+| Objava u jednom koraku: čestica, cijena, fotografije, ime i mobitel potvrđen SMS kodom; oglas je odmah vidljiv | gotovo, SMS u probnom načinu |
+| Vlasništvo: oznaka „još nije provjereno”, ručna usporedba imena s javnom zemljišnom knjigom, „provjereni vlasnik” uz osobnu, prijava oglasa | gotovo (ručno) |
 | Vlasnikova rečenica, bilješke nacrtane prstom po obliku čestice | gotovo |
 | Galerija fotografija (do 10 u besplatnom oglasu), prikaz preko cijelog ekrana | gotovo (pohrana na disku poslužitelja) |
 | Vrsta zemlje uz oglas, filtar po vrsti na karti, „Obiđi među" s vlasnikovim opisima strana | gotovo |
@@ -83,7 +84,7 @@ Fotografije primjera stavljaju se u `web/public/demo/foto/` (nisu u repozitoriju
 ### Testovi
 
 ```bash
-npm test          # API: cijeli tok oglas → provjera → pretplata → upit (treba pokrenutu bazu)
+npm test          # API: cijeli tok oglas → objava → osobna i prijava → pretplata → upit (treba pokrenutu bazu)
 npm run typecheck
 ```
 
@@ -121,5 +122,6 @@ Oglas je javno vidljiv čim administrator potvrdi vlasništvo (pogled `live_list
 - [ ] Plaćeni dodaci: Stripe + fiskalizacija računa (`api/src/lib/billing.ts`)
 - [ ] Slanje e-mail obavijesti (`api/src/lib/notify.ts`)
 - [ ] Fotografije u S3-kompatibilnoj pohrani u EU (sada disk poslužitelja), smanjivanje i uklanjanje EXIF lokacije
+- [ ] Pružatelj SMS poruka (`api/src/lib/sms.ts`, `SMS_PROVIDER`); bez njega se u produkciji ne može objaviti oglas. Iza posrednika postaviti `TRUST_PROXY`
 - [ ] Uvjeti korištenja, politika privatnosti, pravna provjera
 - [ ] Objava na poslužitelju u EU (Hetzner/DigitalOcean) s HTTPS-om

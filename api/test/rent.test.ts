@@ -55,11 +55,11 @@ describe('najam i zakup', () => {
   });
 
   it('najam zgrade također treba energetski razred', async () => {
-    await q(`INSERT INTO verification_document (listing_id, doc_type, file_name, stored_path, mime_type) VALUES ($1, 'osobna', 'o', 'o', 'application/pdf'), ($1, 'zk_izvadak', 'z', 'z', 'application/pdf')`, [rent]);
+    await q('UPDATE app_user SET phone = $2 WHERE id = (SELECT owner_id FROM listing WHERE id = $1)', [rent, `+38595${String(Date.now()).slice(-7)}`]);
     await call('PATCH', `/api/listings/${rent}`, owner, { property: { living_m2: 50 } });
-    expect((await call('POST', `/api/listings/${rent}/submit`, owner, {})).body.error).toContain('energetski razred');
+    expect((await call('POST', `/api/listings/${rent}/publish`, owner, { ownerName: 'Vlasnik Testić' })).body.error).toContain('energetski razred');
     await call('PATCH', `/api/listings/${rent}`, owner, { property: { living_m2: 50, energy: 'C' } });
-    expect((await call('POST', `/api/listings/${rent}/submit`, owner, {})).status).toBe(200);
+    expect((await call('POST', `/api/listings/${rent}/publish`, owner, { ownerName: 'Vlasnik Testić' })).status).toBe(200);
     await publish(rent);
   });
 

@@ -6,15 +6,44 @@ import { api, DEMO } from '../lib/api';
 import { toast } from '../lib/toast';
 import { useSession } from '../lib/session';
 import { TopBar } from '../components/TopBar';
+import { PhoneCode } from '../components/PhoneCode';
 import { ToolLinks } from './ToolsScreens';
 import { Icon } from '../components/Icon';
+
+/** Prijava kodom iz SMS-a. Broj bez računa pita još samo za ime. */
+function PhoneLogin({ onToken }: { onToken: (token: string) => Promise<void> }) {
+  const t = useT();
+  const [phone, setPhone] = useState('');
+  const [step, setStep] = useState<'phone' | 'code' | 'name'>('phone');
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const verify = async (c: string) => {
+    const r = await api<{ token?: string; needName?: boolean }>('/api/auth/phone/verify', { body: { phone, code: c, name: name.trim() || undefined } });
+    if (r.needName) { setCode(c); setStep('name'); } else await onToken(r.token!);
+  };
+  if (step === 'code') return <PhoneCode phone={phone} onCode={verify} onBack={() => setStep('phone')} />;
+  return (
+    <form className="stack" onSubmit={async (e) => {
+      e.preventDefault(); setError(null);
+      if (step === 'phone') { setStep('code'); return; }
+      try { await verify(code); } catch (err: any) { setError(err.message); }
+    }}>
+      {step === 'phone'
+        ? <div className="field"><label htmlFor="ph">{t('publish.phone')}</label><input id="ph" type="tel" required autoComplete="tel" placeholder="091 234 5678" value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
+        : <div className="field"><label htmlFor="phn">{t('auth.name')}</label><input id="phn" required minLength={2} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /><span className="hint">{t('auth.nameHint')}</span></div>}
+      {error && <div className="error" role="alert">{error}</div>}
+      <button className="btn btn-block">{t(step === 'phone' ? 'phone.send' : 'auth.submitRegister')}</button>
+    </form>
+  );
+}
 
 function AuthForm() {
   const t = useT();
   const nav = useNavigate();
   const [params] = useSearchParams();
   const { login } = useSession();
-  const [mode, setMode] = useState<'login' | 'register' | 'recover'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'recover' | 'phone'>('login');
   const [code, setCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -50,11 +79,13 @@ function AuthForm() {
         <button type="button" className="btn alt btn-block" onClick={() => quick('admin@primjer.hr')}>{t('demo.asAdmin')}</button>
       </section>
     )}
-    <form className="card" onSubmit={submit}>
+    <div className="card">
       <div className="tabs" role="tablist">
         <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'on' : ''} onClick={() => setMode('login')}>{t('auth.login')}</button>
         <button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'on' : ''} onClick={() => setMode('register')}>{t('auth.register')}</button>
+        <button type="button" role="tab" aria-selected={mode === 'phone'} className={mode === 'phone' ? 'on' : ''} onClick={() => setMode('phone')}>{t('auth.byPhone')}</button>
       </div>
+      {mode === 'phone' ? <PhoneLogin onToken={async (token) => { await login(token); nav(params.get('next') || '/', { replace: true }); }} /> : <form className="stack" onSubmit={submit}>
       {mode === 'register' && (
         <div className="field">
           <label htmlFor="name">{t('auth.name')}</label>
@@ -72,13 +103,14 @@ function AuthForm() {
       <button className="btn btn-block" disabled={busy}>{mode === 'login' ? t('auth.submitLogin') : mode === 'recover' ? t('recovery.submit') : t('auth.submitRegister')}</button>
       {mode === 'login' && <button type="button" className="link" onClick={() => { setMode('recover'); setError(null); }}>{t('recovery.use')}</button>}
       {mode === 'recover' && <span className="hint">{t('recovery.useHint')}</span>}
-    </form>
+      </form>}
+    </div>
     </>
   );
 }
 
 /** Postavke računa (prema Ivanovoj Zemljici): lozinka, jednokratni kod za oporavak, brisanje računa. */
-function AccountSettings({ hasRecovery }: { hasRecovery: boolean }) {
+function AccountSettings({ hasRecovery, phoneOnly }: { hasRecovery: boolean; /** račun bez lozinke, otvoren mobitelom */ phoneOnly: string | null }) {
   const t = useT();
   const { login, logout, refresh } = useSession();
   const [open, setOpen] = useState<null | 'password' | 'code' | 'delete'>(null);
@@ -98,6 +130,7 @@ function AccountSettings({ hasRecovery }: { hasRecovery: boolean }) {
   return (
     <div className="card">
       <h3>{t('account.title')}</h3>
+      {!phoneOnly && <>
       <button className="btn alt" aria-expanded={open === 'password'} onClick={() => show('password')}>{t('account.changePassword')}</button>
       {open === 'password' && (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => {
@@ -128,8 +161,17 @@ function AccountSettings({ hasRecovery }: { hasRecovery: boolean }) {
         </form>
       ))}
       <span className="hint">{hasRecovery ? t('recovery.has') : t('recovery.none')}</span>
+      </>}
       <button className="btn alt danger" aria-expanded={open === 'delete'} onClick={() => show('delete')}>{t('account.delete')}</button>
-      {open === 'delete' && (
+      {open === 'delete' && (phoneOnly ? (
+        <div className="stack">
+          <p className="hint">{t('account.deleteText')} {t('account.deleteByCode')}</p>
+          <PhoneCode phone={phoneOnly} onBack={() => setOpen(null)} onCode={async (code) => {
+            await api('/api/me', { method: 'DELETE', body: { code } });
+            logout(); toast(t('account.deleted'));
+          }} />
+        </div>
+      ) : (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => {
           await api('/api/me', { method: 'DELETE', body: { password: old } });
           logout(); toast(t('account.deleted'));
@@ -138,7 +180,7 @@ function AccountSettings({ hasRecovery }: { hasRecovery: boolean }) {
           {pw('old3', t('account.currentPassword'), old, setOld, 'current-password')}
           <button className="btn danger" disabled={busy}>{t('account.deleteConfirm')}</button>
         </form>
-      )}
+      ))}
       {error && <div className="error">{error}</div>}
     </div>
   );
@@ -155,14 +197,14 @@ export function ProfileScreen() {
         {!loading && !me && <AuthForm />}
         {me && (
           <div className="card">
-            <span>{me.email}</span>
+            <span>{[me.phone, me.email].filter(Boolean).join(' · ')}</span>
             <Link className="btn" to="/trziste">{t('market.title')}</Link>
             <Link className="btn alt" to="/moja-karta">{t('leads.title')}</Link>
             {me.role === 'admin' && <Link className="btn" to="/admin">{t('profile.admin')}</Link>}
             <button className="btn alt" onClick={logout}>{t('auth.logout')}</button>
           </div>
         )}
-        {me && <AccountSettings hasRecovery={!!me.has_recovery} />}
+        {me && <AccountSettings hasRecovery={!!me.has_recovery} phoneOnly={me.has_password === false ? me.phone ?? null : null} />}
         {me && DEMO && (
           <div className="card">
             {DEMO && <button className="btn alt" onClick={async () => { (await import('../lib/demo')).resetDemo(); location.reload(); }}>{t('demo.reset')}</button>}

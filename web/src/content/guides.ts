@@ -28,7 +28,7 @@ export const GUIDES: Guide[] = [
     text: {
       hr: {
         title: 'Kako do ZK izvatka', short: 'Dokaz vlasništva, preko interneta',
-        lead: 'Zemljišnoknjižni izvadak pokazuje tko je vlasnik i ima li na nekretnini tereta. Treba ti za provjeru vlasništva u oglasu, a kupcu prije svakog plaćanja.',
+        lead: 'Zemljišnoknjižni izvadak pokazuje tko je vlasnik i ima li na nekretnini tereta. Za objavu oglasa ti ne treba. Kupac ga neka pogleda prije svakog plaćanja.',
         steps: [
           { h: 'Pripremi dva podatka', p: 'Trebaju ti katastarska općina i broj čestice, ili broj zemljišnoknjižnog uloška. Općinu i broj čestice vidiš na našoj karti kad dodirneš zemljište.' },
           { h: 'Samo pogledaj', p: 'Na stranici Uređena zemlja (oss.uredjenazemlja.hr) podatke možeš pregledati bez prijave. Takav je ispis informativan.' },
@@ -39,7 +39,7 @@ export const GUIDES: Guide[] = [
       },
       en: {
         title: 'How to get a land registry extract', short: 'Proof of ownership, online',
-        lead: 'The land registry extract (ZK izvadak) shows who owns a property and whether there are any charges on it. Owners need it to verify a listing, and buyers should see it before paying anything.',
+        lead: 'The land registry extract (ZK izvadak) shows who owns a property and whether there are any charges on it. You don’t need it to publish a listing. Buyers should check it before paying anything.',
         steps: [
           { h: 'Have two details ready', p: 'You need the cadastral municipality (katastarska općina, K.O.) and the parcel number, or the number of the land registry file (uložak). Tap a parcel on our map to see its K.O. and number.' },
           { h: 'Just have a look', p: 'On the Uređena zemlja site (oss.uredjenazemlja.hr) you can view the records without logging in. That view is for information only.' },

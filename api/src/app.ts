@@ -18,13 +18,14 @@ import { alertRoutes } from './routes/alerts.js';
 import { shareRoutes } from './routes/share.js';
 import { exploreRoutes } from './routes/explore.js';
 import { marketRoutes } from './routes/market.js';
+import { phoneRoutes } from './routes/phone.js';
 import { accountRoutes } from './routes/account.js';
 import { insightRoutes } from './routes/insight.js';
 import { leadRoutes } from './routes/leads.js';
 import { sloveniaRoutes } from './routes/slovenia.js';
 
 export async function buildApp(opts: { logger?: boolean } = {}) {
-  const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 1_000_000 });
+  const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 1_000_000, trustProxy: (_addr, hop) => hop < config.trustProxy });
   await app.register(cors, { origin: true });
   await app.register(jwt, { secret: config.jwtSecret });
   await app.register(multipart, { limits: { fileSize: 15 * 1024 * 1024, files: 1 } });
@@ -40,6 +41,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/config', async () => ({ subscriptionsEnabled: config.subscriptionsEnabled, subscriptionPriceEur: config.subscriptionPriceEur, freePhotos: config.freePhotos, buildingZoneWms: config.buildingZoneWms || null, confirmDays: 30 }));
   await app.register(authRoutes);
+  await app.register(phoneRoutes);
   await app.register(parcelRoutes);
   await app.register(listingRoutes);
   await app.register(messageRoutes);

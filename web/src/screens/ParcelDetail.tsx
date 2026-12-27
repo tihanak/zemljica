@@ -9,6 +9,7 @@ import { ago, shareListing } from '../lib/share';
 import { LangSwitch } from '../components/LangSwitch';
 import { Courts } from '../components/Courts';
 import { Gallery } from '../components/Gallery';
+import { OwnerBadge, OwnerTrust, ReportListing } from '../components/Ownership';
 import { Icon } from '../components/Icon';
 import { LandOutline, LandShape } from '../components/LandShape';
 import { ParcelShape } from '../components/ParcelShape';
@@ -71,7 +72,8 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
         <div className="ad-field">
           <div className="col">
             <h1>{l.owner_quote ? quoted(l.owner_quote) : l.title}</h1>
-            <p>{t('parcel.verified', { name: l.owner_name })}</p>
+            <p>{l.owner_name}</p>
+            <OwnerBadge verifiedAt={l.verified_at} />
             <Marks full={full} exchange={l.exchange} />
           </div>
         </div>
@@ -122,12 +124,13 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
             </div>
           </section>
           <section className="trust">
-            <span><Icon name="shield" size={20} />{t('parcel.verifiedHow', { date: fmtDate(l.verified_at) })}</span>
+            <OwnerTrust verifiedAt={l.verified_at} />
             {full && <span><Icon name="full" size={20} />{t('full.meaning')}</span>}
             <span><Icon name="clock" size={20} />{l.reply_hours == null ? t('parcel.replyNew') : l.reply_hours <= 24 ? t('parcel.replyHours', { n: Math.max(1, Math.round(l.reply_hours)) }) : t('parcel.replyDay')}</span>
             {l.confirmed_at && <span><Icon name="check" size={20} />{t(isRent(l) ? 'parcel.confirmedAgoRent' : 'parcel.confirmedAgo', { when: ago(l.confirmed_at, t) })}</span>}
             <span className="hint">{t('parcel.noAgency')} {t('map.attribution')}.</span>
           </section>
+          <ReportListing listingId={l.id} />
         </div>
       </div>
       <div className="cta-bar">
@@ -187,6 +190,7 @@ function Write({ parcel: p, onBack, onSent }: { parcel: Parcel; onBack: () => vo
           <label htmlFor="msg">{t('inquiry.message')}</label>
           <textarea id="msg" rows={5} value={msg} onChange={(e) => setOwn(e.target.value)} maxLength={4000} />
         </div>
+        {!l.verified_at && <p className="small"><b>{t('owner.warn')}</b></p>}
         <p className="small">{t('inquiry.private')}</p>
         {!me && <div className="error">{t('inquiry.loginFirst')}</div>}
         {error && <div className="error" role="alert">{error}</div>}

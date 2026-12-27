@@ -23,12 +23,13 @@ interface Ko { id: number; name: string; data_updated: string | null; west: numb
 type Kind = 'kuca' | 'zemljiste' | 'nekretnina';
 interface Example { id: string; kind: Kind; title: string; description: string; price_eur: number; owner_name: string; owner_quote: string; notes: Note[]; photo: string | null; parcel_ids: number[]; story?: StoryItem[]; day?: DayNotes | null; land_type: LandType; sides?: string[]; property?: Property; unit_label?: string | null; deal?: Deal; rent?: Rent; exchange?: boolean; exchange_note?: string | null }
 
-interface User { id: string; email: string; password: string; display_name: string; role: 'user' | 'admin'; recovery?: string | null }
+interface User { id: string; email: string; password: string; display_name: string; role: 'user' | 'admin'; recovery?: string | null; phone?: string | null }
 interface Doc { id: string; doc_type: 'osobna' | 'zk_izvadak' | 'punomoc'; file_name: string; uploaded_at: string }
 interface L {
   id: string; owner_id: string; kind: Kind; title: string; description: string; price_eur: number;
   status: 'draft' | 'pending_review' | 'approved' | 'rejected' | 'paused' | 'sold'; review_note: string | null; verified_at: string | null;
   owner_quote: string | null; notes: Note[]; story: StoryItem[]; day: DayNotes | null; land_type: LandType; sides: SideNote[]; photos: string[]; updated_at: string; created_at: string; parcel_ids: number[]; documents: Doc[];
+  owner_full_name?: string | null; name_match_at?: string | null; id_sent_at?: string | null;
   confirmed_at: string | null; prices: { price_eur: number; changed_at: string }[]; reply_hours?: number | null; property: Property; unit_label: string | null; deal: Deal; rent: Rent; exchange: boolean; exchange_note: string | null;
 }
 interface Conv { id: string; listing_id: string | null; buyer_id: string; owner_id: string; created_at: string; parcel_id?: number; title?: string; private?: boolean; ended_at?: string | null }
@@ -40,8 +41,9 @@ interface Market { land: OwnerLand[]; requests: BuyerReq[]; inquiries: Inquiry[]
 interface Msg { id: string; conversation_id: string; sender_id: string; body: string; created_at: string; read_at: string | null }
 interface Search { id: string; user_id: string; name: string; deal?: Deal; kind: string | null; land_use: string | null; land_type: LandType | null; max_price: number | null; area: [number, number][] | null; created_at: string }
 interface Notif { id: string; user_id: string; kind: string; title: string; listing_id: string | null; parcel_id: number | null; read_at: string | null; created_at: string }
-interface State { users: User[]; listings: L[]; convs: Conv[]; msgs: Msg[]; favs: Record<string, number[]>; interests: Record<string, string[]>; searches: Search[]; notifs: Notif[]; market?: Market; publicParcels?: { parcel_id: number; note: string | null; added_at: string }[]; leads?: DemoLead[] }
+interface State { users: User[]; listings: L[]; convs: Conv[]; msgs: Msg[]; favs: Record<string, number[]>; interests: Record<string, string[]>; searches: Search[]; notifs: Notif[]; market?: Market; publicParcels?: { parcel_id: number; note: string | null; added_at: string }[]; leads?: DemoLead[]; codes?: Record<string, string>; adReports?: AdReport[] }
 
+interface AdReport { id: string; listing_id: string; reason: string; note: string; contact: string; created_at: string; closed?: boolean }
 type DemoLead = Omit<Lead, 'link_active' | 'broj' | 'ko_name' | 'ko_id' | 'parcel_geom'> & { user_id: string; token: string | null };
 
 /** PROBNE točke sadržaja za pregled (izmišljene, iz središta odabranih izgrađenih čestica); prava aplikacija ih uvozi iz OpenStreetMapa. */
@@ -80,18 +82,20 @@ const now = () => new Date().toISOString();
 const uid = () => crypto.randomUUID();
 const ago = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
 
+/** Ovaj primjer nema provjereno vlasništvo, da se u pregledu vide obje oznake. */
+const UNVERIFIED = 1;
 function fromExample(ex: Example, i: number, parcels: Map<number, Feature>): { owner: User; listing: L } {
   const owner: User = { id: `u-${i}`, email: `vlasnik${i + 1}@primjer.hr`, password: '', display_name: ex.owner_name, role: 'user' };
   const listing: L = {
     id: ex.id, owner_id: owner.id, kind: ex.kind, title: ex.title, description: ex.description, price_eur: ex.price_eur,
-    status: 'approved', review_note: null, verified_at: ago(3 + i * 4), owner_quote: ex.owner_quote, notes: ex.notes, story: ex.story ?? [], day: ex.day ?? null, land_type: ex.land_type, sides: ex.sides?.length ? sidesOf(plan(union(ex.parcel_ids.map((id) => parcels.get(id)!).filter(Boolean))).rings[0]).map((x, k) => ({ dir: x.dir, text: ex.sides![k] ?? '' })) : [],
+    status: 'approved', review_note: null, verified_at: i === UNVERIFIED ? null : ago(3 + i * 4), owner_full_name: ex.owner_name, owner_quote: ex.owner_quote, notes: ex.notes, story: ex.story ?? [], day: ex.day ?? null, land_type: ex.land_type, sides: ex.sides?.length ? sidesOf(plan(union(ex.parcel_ids.map((id) => parcels.get(id)!).filter(Boolean))).rings[0]).map((x, k) => ({ dir: x.dir, text: ex.sides![k] ?? '' })) : [],
     photos: ex.photo ? [`ex-${ex.id}`] : [], updated_at: ago(2), created_at: ago(10 + i), parcel_ids: ex.parcel_ids,
     // Ivanin oglas uskoro treba potvrditi (26 dana), ostali su nedavno potvrđeni
     confirmed_at: ago(i === 0 ? 26 : 2 + ((i * 3) % 24)), reply_hours: [3, 20, 6, null, 30, 9, 2][i] ?? null,
     // prvi oglas ima sniženu cijenu, da se vidi povijest cijene
     prices: i === 0 ? [{ price_eur: 259000, changed_at: ago(40) }, { price_eur: ex.price_eur, changed_at: ago(6) }] : [{ price_eur: ex.price_eur, changed_at: ago(10 + i) }],
     property: ex.property ?? {}, unit_label: ex.unit_label ?? null, deal: ex.deal ?? 'prodaja', rent: ex.rent ?? {}, exchange: ex.exchange ?? false, exchange_note: ex.exchange_note ?? null,
-    documents: [{ id: uid(), doc_type: 'osobna', file_name: 'osobna.jpg', uploaded_at: ago(12) }, { id: uid(), doc_type: 'zk_izvadak', file_name: 'zk-izvadak.pdf', uploaded_at: ago(12) }],
+    documents: i === UNVERIFIED ? [] : [{ id: uid(), doc_type: 'osobna', file_name: 'osobna.jpg', uploaded_at: ago(12) }, { id: uid(), doc_type: 'zk_izvadak', file_name: 'zk-izvadak.pdf', uploaded_at: ago(12) }],
   };
   return { owner, listing };
 }
@@ -148,6 +152,7 @@ async function open(): Promise<State> {
       l.exchange_note ??= l.exchange === undefined ? ex?.exchange_note ?? null : null; l.exchange ??= ex?.exchange ?? false;
       // primjeri u pregledu ne smiju isteći dok netko isprobava danima
       if (ex && l.confirmed_at && Date.now() - Date.parse(l.confirmed_at) > (CONFIRM_DAYS - 2) * 86400000) l.confirmed_at = ago(CONFIRM_DAYS - 4);
+      if (ex && l.owner_full_name === undefined) { l.owner_full_name = ex.owner_name; if (examples.indexOf(ex) === UNVERIFIED) { l.verified_at = null; l.documents = []; } }
       if (ex?.photo && !l.photos.length) l.photos = [`ex-${ex.id}`];
     }
     examples.forEach((ex, i) => {
@@ -178,6 +183,12 @@ const publicName = (n: string) => { const [f, ...r] = n.trim().split(/\s+/); ret
 function me(s: State) {
   const id = getToken();
   return s.users.find((u) => u.id === id) ?? null;
+}
+/** Kao normalizePhone() na poslužitelju, bez popisa zemalja. */
+function demoPhone(x: string) {
+  const n = x.replace(/[\s()/.-]/g, '').replace(/^00/, '+').replace(/^0/, '+385');
+  if (!/^\+\d{9,15}$/.test(n)) throw err(400, 'Upiši ispravan broj mobitela, npr. 091 234 5678');
+  return n;
 }
 function needMe(s: State) { const u = me(s); if (!u) throw err(401, 'Prijavi se'); return u; }
 const isLive = (l: L) => l.status === 'approved' && !!l.confirmed_at && Date.now() - Date.parse(l.confirmed_at) < CONFIRM_DAYS * 86400000;
@@ -225,7 +236,7 @@ function parcelTaken(s: State, ids: number[], deal: Deal, except?: string, unit?
   return s.listings.find((l) => l.id !== except && l.deal === deal && ['pending_review', 'approved', 'paused'].includes(l.status) && l.parcel_ids.some((id) => ids.includes(id))
     && (!unit || !l.unit_label || norm(unit) === norm(l.unit_label)));
 }
-const takenText = (broj: string, unit: boolean) => (unit ? `Na čestici ${broj} već postoji aktivan oglas za taj dio ili za cijelu česticu` : `Čestica ${broj} već ima aktivan oglas`);
+const takenText = (broj: string, unit: boolean) => (unit ? `Na čestici ${broj} već postoji aktivan oglas za taj dio ili za cijelu česticu. Ako si ti vlasnik, otvori ga i prijavi.` : `Čestica ${broj} već ima aktivan oglas. Ako si ti vlasnik, otvori ga i prijavi.`);
 const NO_LABEL = 'Upiši oznaku stana, prostora ili garaže iz ZK izvatka';
 /** Zgrade na čestici: stan, prostor ili garaža na karti oboji samo njih. */
 async function buildingsOn(f: Feature) {
@@ -264,7 +275,7 @@ async function listingView(s: State, l: L) {
   const fs = await parcelsOf(l);
   return {
     id: l.id, owner_id: l.owner_id, kind: l.kind, title: l.title, description: l.description, deal: l.deal, rent: l.rent, exchange: l.exchange, exchange_note: l.exchange_note, price_eur: l.price_eur, status: l.status,
-    review_note: l.review_note, verified_at: l.verified_at, paid_until: null, is_live: isLive(l), owner_quote: l.owner_quote, notes: l.notes, story: l.story ?? [], day: l.day ?? null, land_type: l.land_type, property: l.property, unit_label: l.unit_label, sides: l.sides,
+    review_note: l.review_note, owner_full_name: l.owner_full_name ?? null, name_match_at: l.name_match_at ?? null, id_sent_at: l.id_sent_at ?? null, verified_at: l.verified_at, paid_until: null, is_live: isLive(l), owner_quote: l.owner_quote, notes: l.notes, story: l.story ?? [], day: l.day ?? null, land_type: l.land_type, property: l.property, unit_label: l.unit_label, sides: l.sides,
     photos: l.photos, updated_at: l.updated_at, geometry: union(fs), documents: l.documents,
     confirmed_at: l.confirmed_at, confirm_days: CONFIRM_DAYS, price_history: priceHistory(l),
     interest_count: new Set(l.parcel_ids.flatMap((id) => s.interests[id] ?? [])).size,
@@ -387,18 +398,37 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     }
     return out({ token: u.id });
   }
+  // mobitel: pregled ne šalje SMS, nego kod pokaže na zaslonu
+  if (P === '/api/auth/phone/start' || P === '/api/auth/phone/verify') {
+    const phone = demoPhone(String(b.phone ?? ''));
+    s.codes ??= {};
+    if (P.endsWith('start')) {
+      s.codes[phone] = String(Math.floor(Math.random() * 1e6)).padStart(6, '0');
+      return out({ phone, minutes: 10, testCode: s.codes[phone] });
+    }
+    if (!s.codes[phone] || s.codes[phone] !== b.code) throw err(400, 'Kod nije točan');
+    const mine = me(s), owner = s.users.find((x) => x.phone === phone);
+    if (!mine && !owner && !b.name) return out({ needName: true });
+    delete s.codes[phone];
+    if (mine && owner && owner.id !== mine.id) throw err(409, 'Taj broj već ima svoj račun. Odjavi se i prijavi tim brojem.');
+    let u = mine ?? owner;
+    if (!u) { u = { id: uid(), email: '', password: '', display_name: String(b.name), role: 'user' }; s.users.push(u); }
+    u.phone = phone;
+    return out({ token: u.id });
+  }
   if (P === '/api/me') {
     const u = needMe(s);
     const unread = s.msgs.filter((x) => !x.read_at && x.sender_id !== u.id && s.convs.some((c) => c.id === x.conversation_id && (c.buyer_id === u.id || c.owner_id === u.id))).length;
     if (method === 'DELETE') {
-      if (u.password && b.password !== u.password) throw err(400, 'Pogrešna lozinka');
+      if (!u.email) { if (!b.code || s.codes?.[u.phone ?? ''] !== b.code) throw err(400, 'Kod nije točan'); }
+      else if (u.password && b.password !== u.password) throw err(400, 'Pogrešna lozinka');
       s.users = s.users.filter((x) => x.id !== u.id);
       s.listings = s.listings.filter((x) => x.owner_id !== u.id);
       s.convs = s.convs.filter((c) => c.buyer_id !== u.id && c.owner_id !== u.id);
       delete s.favs[u.id];
       return out({ ok: true });
     }
-    return out({ id: u.id, email: u.email, display_name: u.display_name, role: u.role, unread, notifications: s.notifs.filter((n) => n.user_id === u.id && !n.read_at).length, has_recovery: !!u.recovery });
+    return out({ id: u.id, email: u.email || null, phone: u.phone ?? null, has_password: !!u.email, display_name: u.display_name, role: u.role, unread, notifications: s.notifs.filter((n) => n.user_id === u.id && !n.read_at).length, has_recovery: !!u.recovery });
   }
   // --- račun (faza 3) ---
   if (P === '/api/auth/recovery/issue') {
@@ -1010,6 +1040,11 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     const l = s.listings.find((x) => x.id === m![1]);
     if (!l) throw err(404, 'Oglas ne postoji');
     const sub = m[2] ?? '';
+    if (sub === '/report') {
+      if (b.reason === 'vlasnik' && String(b.contact ?? '').trim().length < 5) throw err(400, 'Upiši broj mobitela ili e-mail, da ti se možemo javiti');
+      (s.adReports ??= []).push({ id: uid(), listing_id: l.id, reason: b.reason, note: String(b.note ?? '').trim(), contact: String(b.contact ?? '').trim(), created_at: now() });
+      return out({ ok: true });
+    }
     const u = needMe(s);
 
     if (sub === '/inquiries') {
@@ -1042,7 +1077,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       if (b.priceEur !== undefined && !(Number(b.priceEur) >= MIN_PRICE[deal])) throw err(400, `Najmanja cijena je ${MIN_PRICE[deal]} €`);
       if (type !== l.land_type || label !== l.unit_label || deal !== l.deal) {
         if (unit && l.parcel_ids.length > 1) throw err(400, 'Stan, poslovni prostor i garaža mogu biti samo na jednoj čestici');
-        if (!early && (unit !== isUnit(l.land_type) || label !== l.unit_label)) throw err(400, 'Nakon provjere vlasništva ne može se promijeniti što se prodaje. Napravi novi oglas.');
+        if (!early && (unit !== isUnit(l.land_type) || label !== l.unit_label)) throw err(400, 'Nakon objave ne može se promijeniti što se prodaje. Napravi novi oglas.');
         const t = parcelTaken(s, l.parcel_ids, deal, l.id, label);
         if (t) throw err(409, takenText((await parcelsOf(t))[0]?.properties.broj ?? '', unit));
       }
@@ -1094,13 +1129,25 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       if (hidden) await listingLive(s, l);
       return out(await listingView(s, l));
     }
-    if (sub === '/submit') {
-      if (isUnit(l.land_type) && !l.property.living_m2) throw err(400, 'Upiši površinu u podatke o nekretnini');
-      if (needsEnergy(l.land_type) && !l.property.energy) throw err(400, 'Upiši energetski razred u podatke o nekretnini. Oglas ga po zakonu mora imati, i za prodaju i za najam.');
-      const t = parcelTaken(s, l.parcel_ids, l.deal, l.id, l.unit_label);
-      if (t) throw err(409, takenText((await parcelsOf(t))[0]?.properties.broj ?? '', isUnit(l.land_type)));
-      if (!l.documents.some((d) => d.doc_type === 'osobna') || !l.documents.some((d) => d.doc_type === 'zk_izvadak')) throw err(400, 'Učitaj osobnu i ZK izvadak');
-      l.status = 'pending_review'; l.review_note = null;
+    if (sub === '/publish' || sub === '/submit') {
+      if (sub === '/publish') {
+        if (l.status !== 'draft') throw err(400, 'Oglas je već objavljen ili čeka provjeru');
+        if (!u.phone) throw err(400, 'Prvo potvrdi broj mobitela');
+        if (!/\S{2,}\s+\S{2,}/.test(String(b.ownerName ?? ''))) throw err(400, 'Upiši ime i prezime kako piše u zemljišnoj knjizi');
+      } else {
+        if (l.status === 'draft') throw err(400, 'Prvo objavi oglas');
+        if (!['approved', 'paused', 'rejected'].includes(l.status) || l.verified_at || l.id_sent_at) throw err(400, 'Oglas je već poslan na provjeru');
+        if (!l.documents.some((d) => d.doc_type === 'osobna')) throw err(400, 'Za provjeru treba osobna iskaznica');
+      }
+      if (['draft', 'rejected'].includes(l.status)) {
+        if (isUnit(l.land_type) && !l.property.living_m2) throw err(400, 'Upiši površinu u podatke o nekretnini');
+        if (needsEnergy(l.land_type) && !l.property.energy) throw err(400, 'Upiši energetski razred u podatke o nekretnini. Oglas ga po zakonu mora imati, i za prodaju i za najam.');
+        const t = parcelTaken(s, l.parcel_ids, l.deal, l.id, l.unit_label);
+        if (t) throw err(409, takenText((await parcelsOf(t))[0]?.properties.broj ?? '', isUnit(l.land_type)));
+      }
+      l.updated_at = now(); l.review_note = null;
+      if (sub === '/publish') { l.status = 'approved'; l.confirmed_at = now(); l.owner_full_name = String(b.ownerName).trim(); await listingLive(s, l); }
+      else { l.id_sent_at = now(); if (l.status === 'rejected') l.status = 'pending_review'; }
       return out(await listingView(s, l));
     }
     if (sub === '/photos' || sub === '/photo') {
@@ -1218,27 +1265,40 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
   }
 
   // --- administracija ---
+  const openReports = (l: L) => (s.adReports ?? []).filter((r) => r.listing_id === l.id && !r.closed);
   if (P === '/api/admin/reviews') {
     const u = needMe(s);
     if (u.role !== 'admin') throw err(403, 'Samo za administratore');
-    const ls = s.listings.filter((l) => l.status === 'pending_review');
+    const rank = (l: L) => (openReports(l).length ? 0 : l.id_sent_at || l.status === 'pending_review' ? 1 : 2);
+    const ls = s.listings.filter((l) => l.status === 'pending_review' || (['approved', 'paused'].includes(l.status) && (openReports(l).length || (!l.verified_at && (l.id_sent_at || !l.name_match_at)))))
+      .sort((x, y) => rank(x) - rank(y) || x.updated_at.localeCompare(y.updated_at));
     return out(await Promise.all(ls.map(async (l) => {
       const o = s.users.find((x) => x.id === l.owner_id)!;
-      return { ...(await listingView(s, l)), owner: { display_name: o.display_name, email: o.email } };
+      return { ...(await listingView(s, l)), owner: { display_name: o.display_name, email: o.email || null, phone: o.phone ?? null }, reports: openReports(l) };
     })));
   }
-  if ((m = P.match(/^\/api\/admin\/listings\/([\w-]+)\/decision$/))) {
+  if ((m = P.match(/^\/api\/admin\/listings\/([\w-]+)\/(decision|name-match|reports\/close)$/))) {
     const u = needMe(s);
     if (u.role !== 'admin') throw err(403, 'Samo za administratore');
     const l = s.listings.find((x) => x.id === m![1]);
-    if (!l || l.status !== 'pending_review') throw err(400, 'Oglas nije na provjeri');
-    if (b.approve) {
-      if (parcelTaken(s, l.parcel_ids, l.deal, l.id, l.unit_label)?.status === 'approved') throw err(409, 'Čestica već ima aktivan oglas');
-      l.status = 'approved'; l.verified_at = now(); l.confirmed_at = now(); l.review_note = null;
-      notify(s, l.owner_id, 'approved', `Tvoj oglas je objavljen: ${l.title}`, l);
-      await listingLive(s, l);
-    } else { l.status = 'rejected'; l.review_note = b.note ?? 'Dokumenti nisu dovoljni'; }
-    l.updated_at = now();
+    if (!l || !['pending_review', 'approved', 'paused'].includes(l.status)) throw err(400, 'Oglas nije na čekanju za provjeru');
+    if (m[2] === 'name-match') { l.name_match_at = now(); return out({ ok: true }); }
+    if (m[2] === 'decision') {
+      const hidden = l.status === 'pending_review';
+      if (b.approve) {
+        if (!hidden && !l.id_sent_at) throw err(400, 'Vlasnik još nije poslao osobnu iskaznicu');
+        if (parcelTaken(s, l.parcel_ids, l.deal, l.id, l.unit_label)) throw err(409, 'Čestica već ima aktivan oglas');
+        l.verified_at = now(); l.review_note = null;
+        if (hidden) { l.status = 'approved'; l.confirmed_at = now(); await listingLive(s, l); }
+      } else {
+        if (!b.note) throw err(400, 'Upiši razlog, vidi ga vlasnik');
+        l.status = 'rejected'; l.review_note = b.note; l.verified_at = null; l.name_match_at = null;
+      }
+      l.id_sent_at = null;
+      notify(s, l.owner_id, 'review', b.approve ? `Oglas "${l.title}" ima oznaku provjerenog vlasnika` : `Oglas "${l.title}" je skriven dok ne pošalješ osobnu iskaznicu`, l);
+      l.updated_at = now();
+    }
+    openReports(l).forEach((r) => { r.closed = true; });
     return out({ ok: true });
   }
 

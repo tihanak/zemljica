@@ -2,17 +2,18 @@ import { localSaved, toggleLocal } from '../lib/localSaved';
 import { createPortal } from 'react-dom';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { fmtArea, fmtDate, landUseName, locale, quoted, useT } from '../i18n';
-import { api, type Listing, type Parcel } from '../lib/api';
-import { isLand, isUnit, kindOf, landStyle, landTypeFor, LAND_TYPES, REALTY_TYPES, UNIT_TYPES, type LandType } from '../lib/land';
+import { fmtArea, fmtDate, landUseName, quoted, useT } from '../i18n';
+import { api, type Parcel } from '../lib/api';
+import { isLand, isUnit, landStyle, landTypeFor, LAND_TYPES, REALTY_TYPES, UNIT_TYPES, type LandType } from '../lib/land';
+import { propertyLine } from '../lib/property';
+import { dealKey, priceOf, type Deal } from '../lib/deal';
 import { completeness } from '../lib/complete';
-import { fromDraft, propertyLine, type PropertyDraft } from '../lib/property';
-import { dealKey, MIN_PRICE, priceOf, type Deal } from '../lib/deal';
 import { useSession } from '../lib/session';
 import { Icon } from '../components/Icon';
 import { BackButton } from '../components/BackBar';
 import { DealToggle } from '../components/DealFields';
-import { PropertyFields } from '../components/PropertyFields';
+import { OwnerBadge } from '../components/Ownership';
+import { QuickPublish } from '../components/QuickPublish';
 import { AerialCompare } from '../components/AerialCompare';
 import { ComparablePrices } from '../components/ComparablePrices';
 import { Neighbours } from '../components/Neighbours';
@@ -154,6 +155,7 @@ export function ParcelSheet({ parcel: p, back, onClose, onOpen, onSell, onChange
       <Sheet type={l.land_type} label={l.title} onClose={onClose} back={viaList || !back ? toAll : back} extra={<FollowButton parcelId={p.id} />}>
         <div className="price">{priceOf(l.price_eur, l, t)}</div>
         <p className="line">{t(dealKey(l, 'parcel.line', 'parcel.lineRent', 'parcel.lineLease'), { land: t(`land.${l.land_type}`), area: (isLand(l.land_type) ? '' : propertyLine(l.property, t)) || (unit ? '' : fmtArea(area)), name: first }).replace(', ,', ',')}{was && <>, <s>{t('parcel.priceWas', { price: priceOf(was, l, t) })}</s></>}</p>
+        <OwnerBadge verifiedAt={l.verified_at} />
         <p className="say">{l.owner_quote ? quoted(l.owner_quote) : l.title}</p>
         <Marks full={completeness(l).full} exchange={l.exchange} />
         <div className="row pair">
@@ -226,16 +228,9 @@ export function LandPicker({ value, onPick, unitsOnly = false }: { value?: LandT
   return <div className="picker">{!unitsOnly && grid(t('land.group.land'), LAND_TYPES)}{grid(t('land.group.realty'), unitsOnly ? UNIT_TYPES : REALTY_TYPES)}</div>;
 }
 
-/** Prodajem: oboji svoju česticu, upiši cijenu i nastavi na provjeru vlasništva. */
+/** Prodajem: oboji svoju česticu, upiši cijenu i objavi. */
 export function PaintSheet({ parcel: p, type, deal, onDeal, back, onPaint, onClose }: { parcel: Parcel; type: LandType | null; deal: Deal; onDeal: (d: Deal) => void; back?: Back; onPaint: (l: LandType | null) => void; onClose: () => void }) {
   const t = useT();
-  const nav = useNavigate();
-  const [price, setPrice] = useState('');
-  const [quote, setQuote] = useState('');
-  const [prop, setProp] = useState<PropertyDraft>({});
-  const [unit, setUnit] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const unitsOnly = !!p.listings?.some((x) => x.deal === deal);
   const line = t('parcel.lineOwn', { broj: p.broj, area: fmtArea(p.area_m2) });
 
@@ -249,32 +244,11 @@ export function PaintSheet({ parcel: p, type, deal, onDeal, back, onPaint, onClo
       </Sheet>
     );
   }
-  const create = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true); setError(null);
-    const property = fromDraft(prop, type);
-    try {
-      const l = await api<Listing>('/api/listings', { body: {
-        kind: kindOf(type), landType: type, title: [t(`land.${type}`), property.living_m2 ? fmtArea(property.living_m2) : !isUnit(type) && fmtArea(p.area_m2)].filter(Boolean).join(', '),
-        property, unitLabel: isUnit(type) ? unit.trim() : undefined,
-        deal, priceEur: Number(price), ownerQuote: quote.trim() || undefined, parcelIds: [p.id],
-      } });
-      nav(`/prodajem/${l.id}`);
-    } catch (err: any) { setError(err.message); setBusy(false); }
-  };
   return (
     <Sheet type={type} label={line} onClose={onClose} back={{ label: t('back.type'), onClick: () => onPaint(null) }}>
       <h1>{t('map.howMuch')}</h1>
       <p className="line">{t(`land.${type}`)}, {t(dealKey({ deal, land_type: type }, 'deal.sale', 'deal.rent', 'deal.lease'))}, {line.charAt(0).toLowerCase() + line.slice(1)}</p>
-      <form className="paint-form" onSubmit={create}>
-        <PropertyFields type={type} value={prop} onChange={setProp} unitLabel={unit} onUnitLabel={setUnit} only={['living_m2', 'rooms', 'floor', 'use', 'spot']} />
-        <div className="field"><label htmlFor="pp">{t(dealKey({ deal, land_type: type }, 'map.priceLabel', 'rent.priceMonth', 'rent.priceYear'))}</label>
-          <input id="pp" required inputMode="numeric" autoComplete="off" value={price && Number(price).toLocaleString(locale())} onChange={(e) => setPrice(e.target.value.replace(/\D/g, '').slice(0, 9))} /></div>
-        <div className="field"><label htmlFor="pq">{t('map.quoteLabel')}</label>
-          <input id="pq" maxLength={200} value={quote} placeholder={t('sell.quotePh')} onChange={(e) => setQuote(e.target.value)} /></div>
-        {error && <div className="error" role="alert">{error}</div>}
-        <button className="btn btn-block" disabled={busy || Number(price) < MIN_PRICE[deal]}>{t('map.create')}</button>
-      </form>
+      <QuickPublish parcels={[p]} type={type} deal={deal} />
     </Sheet>
   );
 }
