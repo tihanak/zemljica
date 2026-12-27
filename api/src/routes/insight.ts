@@ -80,6 +80,8 @@ const Find = z.object({
   drive: z.object({ lng: z.number(), lat: z.number(), minutes: z.number().min(1).max(60) }).optional(),
   amenities: z.object(Object.fromEntries(POI_KINDS.map((k) => [k, z.number().min(0.1).max(60).optional()])) as Record<(typeof POI_KINDS)[number], z.ZodOptional<z.ZodNumber>>).optional(),
   shapeOf: z.coerce.number().int().optional(),
+  /** nacrtan oblik (Ivanov "Pronađi sličan oblik"): vrhovi u bilo kojim jedinicama, y prema dolje ili gore */
+  shape: z.array(z.tuple([z.number(), z.number()])).min(3).max(40).optional(),
   shapeThreshold: z.number().min(0.3).max(0.98).default(0.7),
   sort: z.enum(['best', 'small', 'large', 'near', 'cheap']).default('best'),
   limit: z.number().int().min(1).max(50).default(20),
@@ -229,11 +231,13 @@ export async function find(f: FindQuery, similar?: { similarTo: number; radiusM:
     const mins = await minutesFor(items.map((r) => r.id), times);
     items = items.filter((r) => { const m = mins.get(r.id); r.minutes = m; return m != null && m <= f.drive!.minutes; });
   }
-  if (f.shapeOf != null) {
-    const g = await q<{ id: number; g: any }>('SELECT id, ST_AsGeoJSON(ST_Transform(geom, 3765))::json AS g FROM parcel WHERE id = ANY($1::bigint[])', [[f.shapeOf, ...items.map((r) => r.id)]]);
+  if (f.shapeOf != null || f.shape) {
+    const ids = f.shapeOf != null ? [f.shapeOf, ...items.map((r) => r.id)] : items.map((r) => r.id);
+    const g = await q<{ id: number; g: any }>('SELECT id, ST_AsGeoJSON(ST_Transform(geom, 3765))::json AS g FROM parcel WHERE id = ANY($1::bigint[])', [ids]);
     const byId = new Map(g.map((r) => [r.id, r.g]));
-    if (!byId.has(f.shapeOf)) throw notFound('Čestica nije pronađena');
-    const target = variants(maskOf(polysOf(byId.get(f.shapeOf))));
+    if (f.shapeOf != null && !byId.has(f.shapeOf)) throw notFound('Čestica nije pronađena');
+    // maska je neovisna o mjerilu, zakretu i zrcaljenju, pa nacrtani oblik može biti u pikselima
+    const target = variants(maskOf(f.shape ? [[[...f.shape, f.shape[0]]]] : polysOf(byId.get(f.shapeOf!))));
     for (const r of items) r.score = Math.round(similarity(target, maskOf(polysOf(byId.get(r.id)))) * 100);
     items = items.filter((r) => r.score >= f.shapeThreshold * 100).sort((a, b) => b.score - a.score);
   }

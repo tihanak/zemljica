@@ -7,7 +7,8 @@ import { fmtArea, useT } from '../i18n';
 import { api, type Parcel } from '../lib/api';
 import { bbox, type Poly } from '../lib/geo';
 import { htrsFrame, toHtrs } from '../lib/htrs';
-import { planImage } from '../lib/explore';
+import { planImage, toMetres } from '../lib/explore';
+import { DEMO } from '../lib/api';
 import { dateOfDay, dayOfYear, sunDay } from '../lib/sun';
 import { Icon } from './Icon';
 
@@ -178,6 +179,68 @@ export function ThreeD({ parcel: p, geometry, onClose }: { parcel: Parcel; geome
     <Panel title={t('threeD.title')} onClose={onClose}>
       <MiniMap className="tall" threeD center={[p.lng, p.lat]} zoom={16.6} highlight={geometry} label={t('threeD.title')} />
       <span className="hint">{t('threeD.note')}</span>
+    </Panel>
+  );
+}
+
+/** Vrhovi u kojima se međa stvarno lomi (više od 7°), kao u Ivanovom field.js. */
+function turningCorners(g: GeoJSON.Geometry, toM: (c: number[]) => [number, number]) {
+  const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+  const out: { ll: [number, number]; m: [number, number] }[] = [];
+  const edges: [number, number][][] = [];
+  for (const poly of polys) for (const ring of poly) {
+    const pts = ring.slice(0, -1).map((c) => ({ ll: c as [number, number], m: toM(c) }));
+    pts.forEach((p, i) => {
+      const a = pts[(i - 1 + pts.length) % pts.length].m, b = pts[(i + 1) % pts.length].m;
+      const u = [p.m[0] - a[0], p.m[1] - a[1]], v = [b[0] - p.m[0], b[1] - p.m[1]];
+      const turn = Math.abs(Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])) * 180 / Math.PI;
+      if (turn > 7) out.push(p);
+      edges.push([p.m, b]);
+    });
+  }
+  return { corners: out, edges };
+}
+const segDist = (p: number[], a: number[], b: number[]) => {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+  const s = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0;
+  return Math.hypot(p[0] - a[0] - s * dx, p[1] - a[1] - s * dy);
+};
+
+/** Mjerenje na terenu (Ivanov field.js): od dodirnute ceste ili moje lokacije do najbližeg kuta i međe. */
+export function FieldMeasure({ parcel: p, geometry, onClose }: { parcel: Parcel; geometry: GeoJSON.Geometry; onClose: () => void }) {
+  const t = useT();
+  const [from, setFrom] = useState<{ ll: [number, number]; acc?: number } | null>(null);
+  const [gpsError, setGpsError] = useState(false);
+  const toM = useMemo(() => toMetres([p.lng, p.lat]), [p.lng, p.lat]);
+  const shape = useMemo(() => turningCorners(geometry, toM), [geometry, toM]);
+  const res = useMemo(() => {
+    if (!from) return null;
+    const q = toM(from.ll);
+    const corner = shape.corners.map((c) => ({ ...c, d: Math.hypot(c.m[0] - q[0], c.m[1] - q[1]) })).sort((a, b) => a.d - b.d)[0];
+    const edge = Math.min(...shape.edges.map(([a, b]) => segDist(q, a, b)));
+    return { corner, edge };
+  }, [from, shape, toM]);
+  const here = () => {
+    setGpsError(false);
+    if (DEMO) { setFrom({ ll: [p.lng + 0.0004, p.lat - 0.0002], acc: 8 }); return; }
+    navigator.geolocation?.getCurrentPosition((pos) => setFrom({ ll: [pos.coords.longitude, pos.coords.latitude], acc: pos.coords.accuracy }), () => setGpsError(true), { enableHighAccuracy: true, timeout: 15000 });
+  };
+  const m = (d: number) => `≈ ${d.toLocaleString('hr-HR', { maximumFractionDigits: d < 10 ? 1 : 0 })} m`;
+  return (
+    <Panel title={t('field.title')} onClose={onClose}>
+      <p className="hint">{t('field.tap')}</p>
+      <MiniMap center={[p.lng, p.lat]} zoom={17.5} highlight={geometry} onClick={(c) => setFrom({ ll: c })} label={t('field.title')}
+        points={from ? [from.ll] : []} lines={res?.corner ? [[from!.ll, res.corner.ll]] : []} className="tall" />
+      <button className="btn alt" onClick={here}><Icon name="gps" size={20} />{t('map.myLocation')}</button>
+      {gpsError && <span className="hint">{t('map.gpsDenied')}</span>}
+      {res && (
+        <div className="big-facts">
+          <span>{from?.acc ? t('field.fromGps', { m: Math.ceil(from.acc) }) : t('field.fromPoint')}</span>
+          {res.corner && <span>{t('field.corner')} <b>{m(res.corner.d)}</b></span>}
+          <span>{t('field.edge')} <b>{m(res.edge)}</b></span>
+        </div>
+      )}
+      <span className="hint">{t('field.note')}</span>
     </Panel>
   );
 }

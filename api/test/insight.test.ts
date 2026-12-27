@@ -67,6 +67,15 @@ describe('oblici', () => {
     expect(r.body.items.map((x: any) => x.id)).toEqual([P(2)]);
     expect(r.body.items[0].score).toBeGreaterThanOrEqual(85);
   });
+
+  it('nacrtani oblik (pikseli, y prema dolje) nalazi L česticu', async () => {
+    const c = await lonlat(X0 + 100, Y0 + 30);
+    const L = [[10, 10], [250, 10], [250, 50], [50, 50], [50, 130], [10, 130]];
+    const r = await call('POST', '/api/parcels/find', { near: { ...c, radiusM: 800 }, shape: L, shapeThreshold: 0.75 });
+    expect(r.status).toBe(200);
+    expect(r.body.items[0].id).toBe(P(3));
+    expect(r.body.items.map((x: any) => x.id)).not.toContain(P(1));
+  });
 });
 
 describe('pametna pretraga', () => {

@@ -17,6 +17,8 @@ export interface MiniMapProps {
   highlight?: GeoJSON.Geometry | null;
   /** točke (npr. ulaz) */
   points?: [number, number][];
+  /** crte (npr. mjerenje od ceste do kuta čestice) */
+  lines?: [number, number][][];
   /** 3D: teren iz visinskih podataka, zgrade kao tijela, nagnut pogled */
   threeD?: boolean;
   onClick?: (lngLat: [number, number]) => void;
@@ -25,7 +27,7 @@ export interface MiniMapProps {
 }
 
 /** Mala katastarska karta za ploče (odgovor prodavatelja, 3D pogled). */
-export function MiniMap({ center, zoom = 17, highlight, points, threeD, onClick, label, className }: MiniMapProps) {
+export function MiniMap({ center, zoom = 17, highlight, points, lines, threeD, onClick, label, className }: MiniMapProps) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const click = useRef(onClick);
@@ -50,7 +52,7 @@ export function MiniMap({ center, zoom = 17, highlight, points, threeD, onClick,
         attributionControl: false,
         style: {
           version: 8,
-          sources: { ...sources, hl: { type: 'geojson', data: EMPTY }, pts: { type: 'geojson', data: EMPTY } },
+          sources: { ...sources, hl: { type: 'geojson', data: EMPTY }, pts: { type: 'geojson', data: EMPTY }, lns: { type: 'geojson', data: EMPTY } },
           layers: [
             { id: 'bg', type: 'background', paint: { 'background-color': C.road } },
             { id: 'parcels-fill', type: 'fill', ...src('parcels'), paint: { 'fill-color': C.white } } as any,
@@ -61,6 +63,8 @@ export function MiniMap({ center, zoom = 17, highlight, points, threeD, onClick,
             threeD
               ? { id: 'buildings', type: 'fill-extrusion', ...src('buildings'), paint: { 'fill-extrusion-color': ['match', ['coalesce', ['get', 'use'], ''], 'GOSPODARSKA ZGRADA', '#a08a6a', 'KUĆA', '#c9b8a0', '#b8aea0'], 'fill-extrusion-height': HEIGHT, 'fill-extrusion-opacity': 0.92 } } as any
               : { id: 'buildings', type: 'fill', ...src('buildings'), paint: { 'fill-color': C.ink, 'fill-opacity': 0.6 } } as any,
+            { id: 'lns-shade', type: 'line', source: 'lns', paint: { 'line-color': C.ink, 'line-width': 5, 'line-opacity': 0.5 } },
+            { id: 'lns', type: 'line', source: 'lns', paint: { 'line-color': '#fff', 'line-width': 2.5, 'line-dasharray': [2, 1.5] } },
             { id: 'pts', type: 'circle', source: 'pts', paint: { 'circle-radius': 8, 'circle-color': C.alert, 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
           ],
         },
@@ -84,9 +88,10 @@ export function MiniMap({ center, zoom = 17, highlight, points, threeD, onClick,
     const set = () => {
       (m.getSource('hl') as maplibregl.GeoJSONSource | undefined)?.setData(highlight ? { type: 'Feature', geometry: highlight, properties: {} } : EMPTY);
       (m.getSource('pts') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: (points ?? []).map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: {} })) });
+      (m.getSource('lns') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: (lines ?? []).map((c) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: c }, properties: {} })) });
     };
     if (m.getLayer('bg') && m.isStyleLoaded()) set(); else m.once('load', set);
-  }, [highlight, points]);
+  }, [highlight, points, lines]);
 
   return <div ref={box} className={`mini-map ${className ?? ''}`} role="application" aria-label={label} />;
 }

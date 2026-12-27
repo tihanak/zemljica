@@ -562,7 +562,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       const tol = (q.tolerance ?? 20) / 100;
       q = { near: { lng: c[0], lat: c[1], radiusM: q.radiusM ?? 3000 }, minArea: f.properties.a * (1 - tol), maxArea: f.properties.a * (1 + tol), shapeThreshold: q.threshold ?? 0.7, limit: q.limit ?? 20 };
       target = variants(maskOf(local(f)));
-    }
+    } else if (q.shape?.length >= 3) target = variants(maskOf([[[...q.shape, q.shape[0]]]]));
     const near = q.near ?? (q.drive ? { lng: q.drive.lng, lat: q.drive.lat, radiusM: q.drive.minutes * 1750 } : null);
     if (!near && !q.koIds?.length) throw err(400, 'Odaberi mjesto, katastarsku općinu ili dio karte');
     if (q.drive || q.amenities && Object.keys(q.amenities).length) throw err(400, 'U pregledu nema podataka o cestama i sadržajima (OpenStreetMap).');

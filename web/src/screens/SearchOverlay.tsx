@@ -141,10 +141,94 @@ function SmartFinder({ kos, near, onPick }: { kos: Ko[]; near?: [number, number]
   );
 }
 
+const PRESETS: number[][][] = [
+  [[28, 38], [292, 38], [292, 164], [28, 164]],
+  [[85, 20], [245, 20], [245, 180], [85, 180]],
+  [[26, 68], [295, 68], [295, 134], [26, 134]],
+  [[51, 17], [125, 17], [125, 111], [261, 111], [261, 183], [51, 183]],
+];
+const crosses = (pts: number[][]) => {
+  const cr = (a: number[], b: number[], c: number[]) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  for (let i = 0; i < pts.length; i++) for (let j = i + 2; j < pts.length; j++) {
+    if (!i && j === pts.length - 1) continue;
+    const [a, b, c, d] = [pts[i], pts[(i + 1) % pts.length], pts[j], pts[(j + 1) % pts.length]];
+    if (cr(a, b, c) * cr(a, b, d) < 0 && cr(c, d, a) * cr(c, d, b) < 0) return true;
+  }
+  return false;
+};
+
+/** Pronađi sličan oblik (Ivanov filters.js): nacrtaj česticu, traži slične oko središta karte. */
+function ShapeSketch({ near, onPick }: { near?: [number, number]; onPick: (id: number) => void }) {
+  const t = useT();
+  const [pts, setPts] = useState<number[][]>([]);
+  const [drag, setDrag] = useState(-1);
+  const [match, setMatch] = useState(75);
+  const [minA, setMinA] = useState(''); const [maxA, setMaxA] = useState('');
+  const [res, setRes] = useState<{ items: FoundParcel[]; total: number; capped: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const local = (e: React.PointerEvent<SVGSVGElement>) => {
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(e.currentTarget.getScreenCTM()!.inverse());
+    return [Math.max(4, Math.min(316, Math.round(p.x))), Math.max(4, Math.min(196, Math.round(p.y)))];
+  };
+  const down = (e: React.PointerEvent<SVGSVGElement>) => {
+    const [x, y] = local(e);
+    const hit = pts.findIndex((q) => Math.hypot(q[0] - x, q[1] - y) < 11);
+    if (hit >= 0) setDrag(hit);
+    else if (pts.length < 40) { setDrag(pts.length); setPts([...pts, [x, y]]); }
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const move = (e: React.PointerEvent<SVGSVGElement>) => { if (drag >= 0) { const q = local(e); setPts((p) => p.map((v, i) => (i === drag ? q : v))); } };
+  const go = async () => {
+    setError(null); setRes(null);
+    if (pts.length < 3) { setError(t('sketch.min')); return; }
+    if (crosses(pts)) { setError(t('sketch.cross')); return; }
+    if (!near) return;
+    const num = (v: string) => (v.trim() ? Number(v.replace(',', '.')) : undefined);
+    setBusy(true);
+    try {
+      setRes(await api('/api/parcels/find', { body: { near: { lng: near[0], lat: near[1], radiusM: 10000 }, shape: pts, shapeThreshold: match / 100, minArea: num(minA), maxArea: num(maxA), limit: 30 } }));
+    } catch (err: any) { setError(err.message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="smart sketch">
+      <label><Icon name="area" size={18} />{t('sketch.title')}</label>
+      <div className="chips" role="group" aria-label={t('sketch.presets')}>
+        {(['rect', 'square', 'narrow', 'l'] as const).map((k, i) => <button key={k} type="button" onClick={() => setPts(PRESETS[i].map((p) => [...p]))}>{t(`sketch.${k}`)}</button>)}
+      </div>
+      <svg className="sketch-pad" viewBox="0 0 320 200" role="img" aria-label={t('sketch.pad')} onPointerDown={down} onPointerMove={move} onPointerUp={() => setDrag(-1)} onPointerCancel={() => setDrag(-1)}>
+        <defs><pattern id="sk-grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="1" fill="var(--hedge)" /></pattern></defs>
+        <rect width="320" height="200" fill="url(#sk-grid)" />
+        {pts.length > 1 && <path d={`M${pts.map((p) => p.join(' ')).join(' L')}Z`} />}
+        {!pts.length && <text x="160" y="104" textAnchor="middle">{t('sketch.empty')}</text>}
+        {pts.map((p, i) => <circle key={i} className="v" cx={p[0]} cy={p[1]} r="5" />)}
+      </svg>
+      <div className="row between">
+        <span className="hint">{t('sketch.hint')}</span>
+        <span className="row" style={{ gap: 6 }}>
+          <button type="button" className="ib" aria-label={t('map.drawUndo')} disabled={!pts.length} onClick={() => setPts(pts.slice(0, -1))}><Icon name="undo" /></button>
+          <button type="button" className="ib" aria-label={t('sketch.clear')} disabled={!pts.length} onClick={() => setPts([])}><Icon name="close" /></button>
+        </span>
+      </div>
+      <label className="label">{t('sketch.match', { n: match })}<input type="range" min={60} max={95} step={5} value={match} onChange={(e) => setMatch(Number(e.target.value))} /></label>
+      <div className="row pair">
+        <label className="label">{t('sketch.minArea')}<input inputMode="numeric" value={minA} onChange={(e) => setMinA(e.target.value)} /></label>
+        <label className="label">{t('sketch.maxArea')}<input inputMode="numeric" value={maxA} onChange={(e) => setMaxA(e.target.value)} /></label>
+      </div>
+      <button type="button" className="btn" disabled={busy || pts.length < 3 || !near} onClick={go}>{busy ? t('common.loading') : t('sketch.go')}</button>
+      <span className="hint">{t('sketch.note')}</span>
+      {error && <div className="error">{error}</div>}
+      {res && <span className="hint">{res.total === 0 ? t('smart.none') : t(res.capped ? 'smart.countMany' : 'smart.count', { n: res.total })}</span>}
+      {res && <FoundList items={res.items} onOpen={onPick} />}
+    </div>
+  );
+}
+
 export function SearchOverlay({ kos, near, onClose, onPick, onPlace }: {
   kos: Ko[]; near?: [number, number]; onClose: () => void; onPick: (id: number) => void; onPlace: (lng: number, lat: number) => void;
 }) {
   const t = useT();
+  const [sketch, setSketch] = useState(false);
   return (
     <section className="overlay" role="dialog" aria-modal="true" aria-label={t('search.title')}>
       <div className="overlay-head">
@@ -153,6 +237,7 @@ export function SearchOverlay({ kos, near, onClose, onPick, onPlace }: {
       </div>
       <div className="overlay-body">
         <SmartFinder kos={kos} near={near} onPick={onPick} />
+        {sketch ? <ShapeSketch near={near} onPick={onPick} /> : <button className="btn alt" onClick={() => setSketch(true)}><Icon name="area" size={20} />{t('sketch.title')}</button>}
         <h2 className="or">{t('address.orAddress')}</h2>
         <AddressFinder near={near} onPick={(h) => onPlace(h.lng, h.lat)} />
         <h2 className="or">{t('address.orParcel')}</h2>
