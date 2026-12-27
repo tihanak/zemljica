@@ -29,6 +29,11 @@ const paths: Record<string, string> = {
   sparkle: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z',
   neighbours: 'M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  percent: 'M19 5L5 19M7 4.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM17 14.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z',
+  house: 'M3 11l9-8 9 8M5.5 9v12h13V9M10 21v-6h4v6',
+  guide: 'M5 3h11l3 3v15H5zM9 9h6M9 13h6M9 17h4',
+  full: 'M4 3h16v18H4zM8 12l3 3 5-6',
+  swap: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4',
   camera: 'M4 7h4l2-3h4l2 3h4v12H4zM12 10a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z',
 };
 

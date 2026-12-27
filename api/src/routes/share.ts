@@ -30,12 +30,12 @@ function shapePath(geom: any): string {
 const TEXT = {
   hr: {
     name: 'zemljica', slogan: 'Stavi šapu na svoju zemljicu', art: '', gone: 'Ovaj oglas više nije aktivan.', parcel: 'k.č.', shape: 'Oblik čestice', own: '',
-    prodaja: 'prodaje', najam: 'iznajmljuje', zakup: 'daje u zakup', direct: 'izravno, bez agencije i bez provizije.', verified: 'Provjereni vlasnik.', unverified: 'Vlasništvo još nije provjereno.',
+    prodaja: 'prodaje', najam: 'iznajmljuje', zakup: 'daje u zakup', exchange: 'Moguća je i zamjena.', direct: 'izravno, bez agencije i bez provizije.', verified: 'Provjereni vlasnik.', unverified: 'Vlasništvo još nije provjereno.',
     open: 'Otvori na karti i javi se vlasniku', source: 'Sadrži podatke Državne geodetske uprave.', other: 'EN', otherLabel: 'Switch to English',
   },
   en: {
     name: 'Kinland', slogan: 'Get your paws on your land', art: '-en', gone: 'This listing is no longer active.', parcel: 'parcel', shape: 'Parcel outline', own: 'The title and quote are the owner’s own words and are not translated.',
-    prodaja: 'is selling', najam: 'is renting it out', zakup: 'is leasing it out', direct: 'directly, with no agency and no commission.', verified: 'Verified owner.', unverified: 'Ownership not verified yet.',
+    prodaja: 'is selling', najam: 'is renting it out', zakup: 'is leasing it out', exchange: 'An exchange is also possible.', direct: 'directly, with no agency and no commission.', verified: 'Verified owner.', unverified: 'Ownership not verified yet.',
     open: 'Open on the map and message the owner', source: 'Contains data of the State Geodetic Administration.', other: 'HR', otherLabel: 'Prebaci na hrvatski',
   },
 };
@@ -49,7 +49,7 @@ export async function shareRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().uuid() }).safeParse(req.params).data ?? { id: '' };
     const en = (req.query as { lang?: string }).lang === 'en', t = TEXT[en ? 'en' : 'hr'];
     const l = id ? await one(
-      `SELECT l.id, l.title, l.deal, l.price_eur, l.owner_quote, l.land_type, l.property, l.verified_at, u.display_name,
+      `SELECT l.id, l.title, l.deal, l.exchange, l.price_eur, l.owner_quote, l.land_type, l.property, l.verified_at, u.display_name,
               (SELECT ST_AsGeoJSON(ST_Union(p.geom), 6)::json FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id) AS geometry,
               (SELECT string_agg(p.broj, ', ' ORDER BY p.broj) FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id) AS brojevi,
               (SELECT min(p.id) FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id) AS parcel_id,
@@ -66,7 +66,7 @@ export async function shareRoutes(app: FastifyInstance) {
     const area = m2 ? `${new Intl.NumberFormat(en ? 'en-GB' : 'hr-HR').format(Math.round(m2))} m²` : '';
     const origin = `${req.protocol}://${req.headers.host}`;
     const img = l.photo ? `${origin}/api/listings/${l.id}/photos/${l.photo}` : '';
-    const desc = `${l.owner_quote ? `${en ? '“' : '„'}${l.owner_quote}” ` : ''}${t.parcel} ${l.brojevi}, ${l.ko}${area && ` · ${area}`} · ${price}`;
+    const desc = `${l.owner_quote ? `${en ? '“' : '„'}${l.owner_quote}” ` : ''}${t.parcel} ${l.brojevi}, ${l.ko}${area && ` · ${area}`} · ${price}${l.exchange ? `. ${t.exchange}` : ''}`;
     return reply.send(`<!DOCTYPE html><html lang="${en ? 'en' : 'hr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(l.title)} · ${t.name}</title>
 <meta property="og:title" content="${esc(l.title)} · ${esc(price)}"><meta property="og:description" content="${esc(desc)}">
@@ -84,6 +84,7 @@ a.b{display:block;text-align:center;background:#12222E;color:#fff;font-weight:70
 ${img ? `<img src="${esc(img)}" alt="">` : ''}
 ${l.owner_quote ? `<p class="q">${en ? '“' : '„'}${esc(l.owner_quote)}”</p>` : ''}
 <div class="p">${esc(price)}</div>
+${l.exchange ? `<div><b>${t.exchange}</b></div>` : ''}
 <h1>${esc(l.title)}</h1>
 <div>${t.parcel} ${esc(l.brojevi)}, K.O. ${esc(l.ko)}${area && `, ${esc(area)}`}</div>
 <svg viewBox="0 0 1000 1000" role="img" aria-label="${t.shape}"><path d="${shapePath(l.geometry)}" fill="#fff" stroke="#12222E" stroke-width="14" stroke-linejoin="round"/></svg>

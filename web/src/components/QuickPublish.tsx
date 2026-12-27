@@ -8,6 +8,7 @@ import { isUnit, kindOf, type LandType } from '../lib/land';
 import { fromDraft, needsEnergy, type PropertyDraft } from '../lib/property';
 import { useSession } from '../lib/session';
 import { toast } from '../lib/toast';
+import { exchangeDraft, ExchangeFields, fromExchange } from './ExchangeFields';
 import { Icon } from './Icon';
 import { PhoneCode } from './PhoneCode';
 import { PropertyFields } from './PropertyFields';
@@ -94,6 +95,7 @@ export function QuickPublish({ parcels, type, deal, disabled }: { parcels: { id:
   const [price, setPrice] = useState('');
   const [prop, setProp] = useState<PropertyDraft>({});
   const [unit, setUnit] = useState('');
+  const [swap, setSwap] = useState(() => exchangeDraft());
   const [files, setFiles] = useState<File[]>([]);
   // nacrt ostaje isti ako objava zapne pa vlasnik pokuša ponovno
   const draft = useRef<{ id: string; sent: Set<File> } | null>(null);
@@ -101,7 +103,7 @@ export function QuickPublish({ parcels, type, deal, disabled }: { parcels: { id:
   const publish = async (ownerName: string) => {
     const property = fromDraft(prop, type), area = parcels.reduce((s, p) => s + p.area_m2, 0);
     const title = [t(`land.${type}`), property.living_m2 ? fmtArea(property.living_m2) : !isUnit(type) && fmtArea(area)].filter(Boolean).join(', ');
-    const body = { title, property, landType: type, unitLabel: isUnit(type) ? unit.trim() : undefined, deal, priceEur: Number(price) };
+    const body = { title, property, landType: type, unitLabel: isUnit(type) ? unit.trim() : undefined, deal, ...fromExchange(swap, deal), priceEur: Number(price) };
     if (draft.current) await api(`/api/listings/${draft.current.id}`, { method: 'PATCH', body });
     else draft.current = { id: (await api<Listing>('/api/listings', { body: { ...body, kind: kindOf(type), parcelIds: parcels.map((p) => p.id) } })).id, sent: new Set() };
     const d = draft.current;
@@ -122,6 +124,7 @@ export function QuickPublish({ parcels, type, deal, disabled }: { parcels: { id:
     <OwnerForm onReady={publish} disabled={disabled || Number(price) < MIN_PRICE[deal] || !energy}>
       <div className="field"><label htmlFor="pp">{t(dealKey({ deal, land_type: type }, 'map.priceLabel', 'rent.priceMonth', 'rent.priceYear'))}</label>
         <input id="pp" required inputMode="numeric" autoComplete="off" value={price && Number(price).toLocaleString(locale())} onChange={(e) => setPrice(e.target.value.replace(/\D/g, '').slice(0, 9))} /></div>
+      {deal === 'prodaja' && <ExchangeFields value={swap} onChange={setSwap} />}
       <PropertyFields type={type} value={prop} onChange={setProp} unitLabel={unit} onUnitLabel={setUnit} only={['living_m2', 'energy']} />
       <PhotoPicker files={files} onChange={setFiles} />
     </OwnerForm>

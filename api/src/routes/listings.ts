@@ -14,6 +14,9 @@ import { billing } from '../lib/billing.js';
 import { Deal, isLand, isUnit, kindOf, LandType, MIN_PRICE, needsEnergy, Property, Rent, Sides } from '../lib/land.js';
 import { listingLive, listingSold, parcelTaken, priceChanged } from '../lib/events.js';
 
+/** Što bi vlasnik prihvatio u zamjenu, njegovim riječima. Zamjena postoji samo uz prodaju. */
+const ExchangeNote = z.string().trim().max(120);
+
 const ListingInput = z.object({
   deal: Deal.default('prodaja'),
   kind: z.enum(['zemljiste', 'kuca', 'nekretnina']).optional(),
@@ -22,6 +25,8 @@ const ListingInput = z.object({
   // cijena je obavezna: bez "cijena na upit" i bez 1 € za izbacivanje na vrh (checkPrice)
   priceEur: z.coerce.number().int().positive('Upiši stvarnu cijenu u eurima'),
   rent: Rent.optional(),
+  exchange: z.boolean().default(false),
+  exchangeNote: ExchangeNote.optional(),
   parcelIds: z.array(z.coerce.number().int()).min(1, 'Odaberi barem jednu česticu').max(20),
   ownerQuote: z.string().trim().max(200).optional(),
   // bez odabira vrijedi način uporabe iz katastra
@@ -59,7 +64,7 @@ const MAX_UNVERIFIED = 5;
 /** Oglas s izvedenim stanjem: je li javno vidljiv i do kada traje pretplata. */
 export async function listingView(id: string) {
   return one(
-    `SELECT l.id, l.owner_id, l.kind, l.title, l.description, l.deal, l.rent, l.price_eur, l.status, l.review_note, l.verified_at,
+    `SELECT l.id, l.owner_id, l.kind, l.title, l.description, l.deal, l.rent, l.exchange, l.exchange_note, l.price_eur, l.status, l.review_note, l.verified_at,
             l.owner_full_name, l.name_match_at, l.id_sent_at, l.owner_quote, l.notes, l.story, l.day, l.land_type, l.property, l.unit_label, l.sides, l.created_at, l.updated_at, l.confirmed_at,
             (SELECT value::int FROM app_setting WHERE key = 'confirm_days') AS confirm_days,
             (SELECT coalesce(json_agg(json_build_object('price_eur', h.price_eur, 'changed_at', h.changed_at) ORDER BY h.changed_at), '[]') FROM listing_price h WHERE h.listing_id = l.id) AS price_history,
@@ -125,12 +130,13 @@ export async function listingRoutes(app: FastifyInstance) {
     await assertTradable(body.parcelIds);
     const taken = await parcelTaken(body.parcelIds, body.deal, undefined, unit ? body.unitLabel : null);
     if (taken) throw new HttpError(409, takenText(taken, unit));
+    const exchange = body.exchange && body.deal === 'prodaja';
     const id = await tx(async (c) => {
       const r = await c.query(
-        `INSERT INTO listing (owner_id, kind, title, description, price_eur, owner_quote, land_type, property, unit_label, deal, rent)
-         VALUES ($1, $2, $3, $4, $5, $6, coalesce($7, land_type_for($2, (SELECT land_use->0->>'name' FROM parcel WHERE id = ANY($8::bigint[]) ORDER BY area_m2 DESC LIMIT 1))), $9, $10, $11, $12) RETURNING id`,
+        `INSERT INTO listing (owner_id, kind, title, description, price_eur, owner_quote, land_type, property, unit_label, deal, rent, exchange, exchange_note)
+         VALUES ($1, $2, $3, $4, $5, $6, coalesce($7, land_type_for($2, (SELECT land_use->0->>'name' FROM parcel WHERE id = ANY($8::bigint[]) ORDER BY area_m2 DESC LIMIT 1))), $9, $10, $11, $12, $13, $14) RETURNING id`,
         [req.user.id, body.landType ? kindOf(body.landType) : body.kind === 'kuca' ? 'kuca' : 'zemljiste', body.title, body.description, body.priceEur, body.ownerQuote || null, body.landType ?? null, body.parcelIds,
-         JSON.stringify(body.property ?? {}), unit ? body.unitLabel : null, body.deal, JSON.stringify(body.deal === 'najam' ? body.rent ?? {} : {})],
+         JSON.stringify(body.property ?? {}), unit ? body.unitLabel : null, body.deal, JSON.stringify(body.deal === 'najam' ? body.rent ?? {} : {}), exchange, exchange ? body.exchangeNote || null : null],
       );
       const lid = r.rows[0].id as string;
       await c.query('INSERT INTO listing_parcel (listing_id, parcel_id) SELECT $1, unnest($2::bigint[]) ON CONFLICT DO NOTHING', [lid, body.parcelIds]);
@@ -149,6 +155,8 @@ export async function listingRoutes(app: FastifyInstance) {
       priceEur: z.coerce.number().int().positive('Upiši stvarnu cijenu u eurima').optional(),
       deal: Deal.optional(),
       rent: Rent.optional(),
+      exchange: z.boolean().optional(),
+      exchangeNote: ExchangeNote.optional(),
       status: z.enum(['paused', 'sold', 'approved']).optional(),
       ownerQuote: z.string().trim().max(200).optional(),
       notes: Notes.optional(),
@@ -176,6 +184,7 @@ export async function listingRoutes(app: FastifyInstance) {
       const taken = await parcelTaken(parcels, deal, id, label);
       if (taken) throw new HttpError(409, takenText(taken, unit));
     }
+    const exchange = deal === 'prodaja' && (body.exchange ?? l.exchange);
     if (body.status) {
       const allowed: Record<string, string[]> = { approved: ['paused', 'sold'], paused: ['approved', 'sold'] };
       if (!allowed[l.status]?.includes(body.status)) throw badRequest('Ta promjena statusa nije moguća');
@@ -188,14 +197,16 @@ export async function listingRoutes(app: FastifyInstance) {
               day = CASE WHEN $9::text IS NULL THEN day ELSE nullif($9::jsonb, 'null'::jsonb) END,
               land_type = coalesce($10, land_type), sides = coalesce($11::jsonb, sides),
               kind = coalesce($12, kind), property = coalesce($13::jsonb, property), unit_label = $14, deal = $15,
-              rent = CASE WHEN $15 = 'najam' THEN coalesce($16::jsonb, rent) ELSE '{}' END, updated_at = now(),
+              rent = CASE WHEN $15 = 'najam' THEN coalesce($16::jsonb, rent) ELSE '{}' END,
+              exchange = $17, exchange_note = CASE WHEN $17 THEN nullif(coalesce($18, exchange_note), '') END, updated_at = now(),
               confirmed_at = CASE WHEN $5 = 'approved' THEN now() ELSE confirmed_at END
        WHERE id = $1`,
       [id, body.title ?? null, body.description ?? null, body.priceEur ?? null, body.status ?? null,
        body.ownerQuote ?? null, body.notes ? JSON.stringify(body.notes) : null,
        body.story ? JSON.stringify(body.story) : null, body.day !== undefined ? JSON.stringify(body.day) : null,
        body.landType ?? null, body.sides ? JSON.stringify(body.sides) : null,
-       body.landType ? kindOf(body.landType) : null, body.property ? JSON.stringify(body.property) : null, label, deal, body.rent ? JSON.stringify(body.rent) : null],
+       body.landType ? kindOf(body.landType) : null, body.property ? JSON.stringify(body.property) : null, label, deal, body.rent ? JSON.stringify(body.rent) : null,
+       exchange, body.exchangeNote ?? null],
     );
     if (newPrice) {
       await q('DELETE FROM listing_price WHERE listing_id = $1', [id]);

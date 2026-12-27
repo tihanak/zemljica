@@ -7,6 +7,7 @@ import { api, type Parcel } from '../lib/api';
 import { isLand, isUnit, landStyle, landTypeFor, LAND_TYPES, REALTY_TYPES, UNIT_TYPES, type LandType } from '../lib/land';
 import { propertyLine } from '../lib/property';
 import { dealKey, priceOf, type Deal } from '../lib/deal';
+import { completeness } from '../lib/complete';
 import { useSession } from '../lib/session';
 import { Icon } from '../components/Icon';
 import { BackButton } from '../components/BackBar';
@@ -54,6 +55,18 @@ function Sheet({ type, label, onClose, extra, back, children }: { type?: LandTyp
   );
 }
 
+/** Kratke oznake oglasa: potpuni podaci i moguća zamjena. */
+export function Marks({ full, exchange }: { full: boolean; exchange: boolean }) {
+  const t = useT();
+  if (!full && !exchange) return null;
+  return (
+    <p className="marks">
+      {full && <span><Icon name="full" size={18} />{t('full.title')}</span>}
+      {exchange && <span><Icon name="swap" size={18} />{t('exchange.possible')}</span>}
+    </p>
+  );
+}
+
 function FollowButton({ parcelId }: { parcelId: number }) {
   const t = useT();
   const { saved, toggle } = useFavorite(parcelId);
@@ -65,6 +78,7 @@ type Tool = 'aerial' | 'time' | 'neighbours' | 'terrain' | 'nearby' | 'plan' | '
 /** Alati čestice (prema Ivanovoj Zemljici): plan i snimka, kroz vrijeme, odabir susjednih. */
 function ParcelTools({ parcel: p, onOpen }: { parcel: Parcel; onOpen?: (id: number) => void }) {
   const t = useT();
+  const nav = useNavigate();
   const [tool, setTool] = useState<Tool | null>(null);
   if (p.offline) return null;
   const geometry = p.listing?.geometry ?? p.geometry;
@@ -78,6 +92,7 @@ function ParcelTools({ parcel: p, onOpen }: { parcel: Parcel; onOpen?: (id: numb
         <button onClick={() => setTool('terrain')}><Icon name="sun" size={18} />{t('tools.terrain')}</button>
         <button onClick={() => setTool('nearby')}><Icon name="gps" size={18} />{t('tools.nearby')}</button>
         <button onClick={() => setTool('plan')}><Icon name="layers" size={18} />{t('tools.plan')}</button>
+        {!(p.listing && isUnit(p.listing.land_type)) && <button onClick={() => nav(`/alati/gradnja?m2=${Math.round(p.listing?.parcels.reduce((s, x) => s + x.area_m2, 0) ?? p.area_m2)}`)}><Icon name="house" size={18} />{t('calc.build')}</button>}
         <button onClick={() => setTool('similar')}><Icon name="area" size={18} />{t('tools.similar')}</button>
         <button onClick={() => setTool('field')}><Icon name="radius" size={18} />{t('tools.field')}</button>
         <button onClick={() => setTool('threeD')}><Icon name="layers" size={18} />{t('tools.threeD')}</button>
@@ -142,6 +157,7 @@ export function ParcelSheet({ parcel: p, back, onClose, onOpen, onSell, onChange
         <p className="line">{t(dealKey(l, 'parcel.line', 'parcel.lineRent', 'parcel.lineLease'), { land: t(`land.${l.land_type}`), area: (isLand(l.land_type) ? '' : propertyLine(l.property, t)) || (unit ? '' : fmtArea(area)), name: first }).replace(', ,', ',')}{was && <>, <s>{t('parcel.priceWas', { price: priceOf(was, l, t) })}</s></>}</p>
         <OwnerBadge verifiedAt={l.verified_at} />
         <p className="say">{l.owner_quote ? quoted(l.owner_quote) : l.title}</p>
+        <Marks full={completeness(l).full} exchange={l.exchange} />
         <div className="row pair">
           {unit ? <button className="btn" onClick={() => onOpen('write')}>{t('inquiry.quick')}</button> : <button className="btn" onClick={() => onOpen('walk')}>{t('walk.title')}</button>}
           <button className="btn alt" onClick={() => onOpen('view')}>{t('parcel.full')}</button>

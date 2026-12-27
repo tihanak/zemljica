@@ -96,7 +96,7 @@ export function intentQuery(i: Intent, near?: [number, number]) {
     ? (i.driveMinutes ? { drive: { lng: i.place.lng, lat: i.place.lat, minutes: i.driveMinutes } } : { near: { lng: i.place.lng, lat: i.place.lat, radiusM: (i.radiusKm ?? 5) * 1000 } })
     : near ? { near: { lng: near[0], lat: near[1], radiusM: 10_000 } } : {};
   return { ...where, deal: i.deal, minArea: i.minArea, maxArea: i.maxArea, maxPrice: i.maxPrice, landTypes: i.landTypes, built: i.built, maxSlope: i.maxSlope,
-    minRooms: i.minRooms, minLiving: i.minLiving, maxLiving: i.maxLiving, aspect: i.aspect, amenities: i.amenities, listedOnly: i.listedOnly, sort: i.sort ?? 'best', limit: 30 };
+    minRooms: i.minRooms, minLiving: i.minLiving, maxLiving: i.maxLiving, aspect: i.aspect, amenities: i.amenities, listedOnly: i.listedOnly, exchange: i.exchange, sort: i.sort ?? 'best', limit: 30 };
 }
 
 /** Uključeni filtar: oznaka s × koja ga poništava. Vrsta zemlje i nekretnine nosi svoju boju, ostalo plavu iz zaglavlja. */
@@ -139,6 +139,7 @@ function useIntentChips() {
         return [k, t('smart.amenity', { what: t(`poi.${k}` as MessageKey), km: v }), Object.keys(rest).length ? { ...i, amenities: rest } : cut('amenities')];
       }),
       ['listed', i.listedOnly && t('smart.listed'), cut('listedOnly')],
+      ['exchange', i.exchange && t('exchange.filter'), cut('exchange')],
       ['sort', i.sort && i.sort !== 'best' && t(`smart.sort.${i.sort}` as MessageKey), cut('sort')],
     ];
     return out.filter((x) => !!x[1]).map(([key, label, without]) => ({ key, label: label as string, without }));
@@ -275,7 +276,7 @@ type Scope = 'near' | 'view' | 'ko' | 'area';
 const AMENITIES = ['school', 'kindergarten', 'shop', 'pharmacy', 'hospital'] as const;
 const num = (v: string) => { const n = Number(v.replace(/\s/g, '').replace(',', '.')); return v.trim() && Number.isFinite(n) ? n : undefined; };
 
-interface Filters { deal: Deal; f: Record<string, string>; scope: Scope; types: LandType[]; listed: boolean; pub: boolean }
+interface Filters { deal: Deal; f: Record<string, string>; scope: Scope; types: LandType[]; listed: boolean; swap: boolean; pub: boolean }
 const BLANK: Record<string, string> = { radius: '5', tolerance: '10', built: '', aspect: '', axis: '', sort: 'best' };
 /** Brojčana polja redom kao u obrascu, za oznake uključenih filtara. */
 const NUMERIC: [string, MessageKey][] = [['ideal', 'filters.ideal'], ['minArea', 'filters.minArea'], ['maxArea', 'filters.maxArea'], ['minWidth', 'filters.minWidth'], ['minLength', 'filters.minLength'],
@@ -294,6 +295,7 @@ function FilterFinder({ kos, near, view, area, deal, onDeal, onPick, onShow, onD
   const [ko, setKo] = useKept<number>('filters.ko', kos[0]?.id ?? 0);
   const [types, setTypes] = useKept<LandType[]>('filters.types', []);
   const [listed, setListed] = useKept('filters.listed', false);
+  const [swap, setSwap] = useKept('filters.swap', false);
   const [pub, setPub] = useKept('filters.pub', false);
   const [res, setRes] = useKept<Found | null>('filters.res', null);
   const [error, setError] = useState<string | null>(null);
@@ -316,7 +318,7 @@ function FilterFinder({ kos, near, view, area, deal, onDeal, onPick, onShow, onD
       minWidth: num(f.minWidth ?? ''), minLength: num(f.minLength ?? ''), maxSlope: num(f.maxSlope ?? ''), maxRoadM: num(f.maxRoad ?? ''), maxCoastKm: num(f.maxCoast ?? ''),
       maxPrice: num(f.maxPrice ?? ''), maxPricePerM2: num(f.maxPerM2 ?? ''), landTypes: q.types.length ? q.types : undefined,
       minRooms: num(f.minRooms ?? ''), minLiving: minL, maxLiving: maxL,
-      built: f.built || undefined, aspect: f.aspect || undefined, axis: f.axis || undefined, listedOnly: q.listed || undefined, includePublic: q.pub || undefined,
+      built: f.built || undefined, aspect: f.aspect || undefined, axis: f.axis || undefined, listedOnly: q.listed || undefined, exchange: (q.swap && q.deal === 'prodaja') || undefined, includePublic: q.pub || undefined,
       amenities: Object.keys(amenities).length ? amenities : undefined, sort: f.sort, limit: 50,
     };
     const drive = num(f.drive ?? '');
@@ -330,12 +332,12 @@ function FilterFinder({ kos, near, view, area, deal, onDeal, onPick, onShow, onD
     try { const r = await api<Found>('/api/parcels/find', { body }); if (me === run.current) setRes(r); }
     catch (err: any) { if (me === run.current) setError(err.message); } finally { if (me === run.current) setBusy(false); }
   };
-  const all: Filters = { deal, f, scope, types, listed, pub };
+  const all: Filters = { deal, f, scope, types, listed, swap, pub };
   const go = (e: React.FormEvent) => { e.preventDefault(); look(all); };
   /** Poništi jedan filtar. Ako su rezultati već na ekranu, odmah se traži ponovno. */
   const drop = (part: Partial<Filters>) => {
     const q = { ...all, ...part };
-    onDeal(q.deal); setF(q.f); setScope(q.scope); setTypes(q.types); setListed(q.listed); setPub(q.pub);
+    onDeal(q.deal); setF(q.f); setScope(q.scope); setTypes(q.types); setListed(q.listed); setSwap(q.swap); setPub(q.pub);
     if (res || busy) look(q);
   };
   const off = (...ks: string[]) => () => drop({ f: { ...f, ...Object.fromEntries(ks.map((k) => [k, BLANK[k] ?? ''])) } });
@@ -351,12 +353,13 @@ function FilterFinder({ kos, near, view, area, deal, onDeal, onPick, onShow, onD
     ...(f.aspect ? [{ key: 'aspect', label: t('smart.aspect', { dir: t(`dir.${f.aspect}` as MessageKey) }), next: off('aspect') }] : []),
     ...AMENITIES.filter((k) => num(f[`am_${k}`] ?? '') != null).map((k) => ({ key: k as string, label: t('smart.amenity', { what: t(`poi.${k}`), km: f[`am_${k}`] }), next: off(`am_${k}`) })),
     ...(listed ? [{ key: 'listed', label: t('smart.listed'), next: () => drop({ listed: false }) }] : []),
+    ...(swap && !rent ? [{ key: 'swap', label: t('exchange.filter'), next: () => drop({ swap: false }) }] : []),
     ...(pub ? [{ key: 'pub', label: t('filters.public'), next: () => drop({ pub: false }) }] : []),
   ];
   const reset = () => {
     run.current++;
     if (scope === 'area') onClearArea();
-    onDeal('prodaja'); setF(BLANK); setScope('near'); setTypes([]); setListed(false); setPub(false); setRes(null); setError(null); setBusy(false);
+    onDeal('prodaja'); setF(BLANK); setScope('near'); setTypes([]); setListed(false); setSwap(false); setPub(false); setRes(null); setError(null); setBusy(false);
   };
   const typeChips = (label: string, list: LandType[]) => (
     <>
@@ -428,6 +431,7 @@ function FilterFinder({ kos, near, view, area, deal, onDeal, onPick, onShow, onD
         <legend>{t('filters.price')}</legend>
         <div className="grid2">{field('maxPrice', t(rent ? 'filters.maxRent' : 'filters.maxPrice'))}{field('maxPerM2', t('filters.maxPerM2'))}</div>
         {!rent && <label className="check"><input type="checkbox" checked={listed} onChange={(e) => setListed(e.target.checked)} /> {t('smart.listed')}</label>}
+        {!rent && <label className="check"><input type="checkbox" checked={swap} onChange={(e) => setSwap(e.target.checked)} /> {t('exchange.filter')}</label>}
         <label className="check"><input type="checkbox" checked={pub} onChange={(e) => setPub(e.target.checked)} /> {t('filters.public')}</label>
         <span className="hint">{t('filters.publicNote')}</span>
       </fieldset>

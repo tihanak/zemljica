@@ -6,6 +6,7 @@ import { brand } from '../brand';
 import { dealKey, fromRentDraft, isRent, MIN_PRICE, priceOf, rentDraft, type Deal, type RentDraft } from '../lib/deal';
 import { useSession } from '../lib/session';
 import { LandPicker, suggestLand, titleCase } from './ParcelSheet';
+import type { Section } from '../lib/complete';
 import { useConfig } from '../lib/config';
 import { api, photoUrl, type Ko, type Listing, type Parcel } from '../lib/api';
 import { RequireLogin } from '../components/RequireLogin';
@@ -19,6 +20,8 @@ import { OwnerBadge } from '../components/Ownership';
 import { OwnerForm, QuickPublish } from '../components/QuickPublish';
 import { shareListing } from '../lib/share';
 import { DealToggle, RentFields } from '../components/DealFields';
+import { CompletenessCard } from '../components/Completeness';
+import { ExchangeCard } from '../components/ExchangeFields';
 import { PropertyFields } from '../components/PropertyFields';
 import { fieldsOf, fromDraft, needsEnergy, toDraft, type PropertyDraft } from '../lib/property';
 import type { MessageKey } from '../i18n/hr';
@@ -34,6 +37,9 @@ function Page({ children }: { children: React.ReactNode }) {
   return <div className="page"><TopBar /><RequireLogin><div className="page-inner">{children}</div></RequireLogin></div>;
 }
 
+/** Dio ekrana oglasa na koji vodi popis „Potpuni podaci". */
+const Part = ({ id, children }: { id: Section; children: React.ReactNode }) => <div id={id} className="part" tabIndex={-1}>{children}</div>;
+
 export function SellScreen() {
   const t = useT();
   const { me } = useSession();
@@ -47,6 +53,7 @@ export function SellScreen() {
         <p>{t('sell.intro')}</p>
         <Link to="/?prodajem=1&nova=1" className="btn btn-block">{t('sell.onMap')}</Link>
         <Link to="/prodajem/novi" className="btn alt btn-block">{t('sell.byNumber')}</Link>
+        <Link to="/alati" className="link">{t('guides.title')}</Link>
         {me && <h2>{t('sell.mine')}</h2>}
         {items?.length === 0 && <p className="muted">{t('sell.none')}</p>}
       </div>
@@ -171,7 +178,9 @@ export function ListingScreen() {
       {l.interest_count > 0 && <span className="hint"><Icon name="hand" size={15} /> {t('listing.interest', { n: l.interest_count })}</span>}
       {l.status === 'approved' && <ActiveCard l={l} onConfirm={() => act('/confirm')} />}
       {['draft', 'rejected', 'approved', 'paused'].includes(l.status) && <PriceCard key={l.deal} l={l} onSave={(p, deal) => act('', { priceEur: p, deal }, 'PATCH')} />}
-      {isRent(l) && l.status !== 'sold' && <RentCard key={`rent-${isLand(l.land_type)}`} listing={l} onChange={setL} />}
+      {l.status !== 'sold' && <CompletenessCard listing={l} />}
+      {isRent(l) && l.status !== 'sold' && <Part id="uredi-najam"><RentCard key={`rent-${isLand(l.land_type)}`} listing={l} onChange={setL} /></Part>}
+      {!isRent(l) && l.status !== 'sold' && <ExchangeCard listing={l} onChange={setL} />}
       <div className="lines">
         {l.parcels.map((p) => (
           <Link key={p.id} to={`/?cestica=${p.id}${l.is_live ? `&oglas=${l.id}` : ''}`}><Icon name="map" /><span className="grow">{t('parcel.no', { broj: p.broj })}, {titleCase(p.ko_name)}</span><b>{fmtArea(p.area_m2)}</b></Link>
@@ -179,7 +188,7 @@ export function ListingScreen() {
       </div>
       {error && <div className="error">{error}</div>}
 
-      {fieldsOf(l.land_type).length > 0 && <PropertyCard key={l.land_type} listing={l} onChange={setL} />}
+      {fieldsOf(l.land_type).length > 0 && <Part id="uredi-podatke"><PropertyCard key={l.land_type} listing={l} onChange={setL} /></Part>}
 
       {l.status === 'draft' ? (
         <section className="card">
@@ -189,9 +198,9 @@ export function ListingScreen() {
         </section>
       ) : l.status !== 'sold' && <OwnershipCard l={l} missing={missing && t(missing)} onChange={setL} onSubmit={() => act('/submit')} />}
 
-      <TextCard listing={l} onChange={setL} />
-      {!isUnit(l.land_type) && <SidesCard listing={l} onChange={setL} />}
-      <StoryCard listing={l} onChange={setL} />
+      <Part id="uredi-tekst"><TextCard listing={l} onChange={setL} /></Part>
+      {!isUnit(l.land_type) && <Part id="uredi-strane"><SidesCard listing={l} onChange={setL} /></Part>}
+      <Part id="uredi-pricu"><StoryCard listing={l} onChange={setL} /></Part>
       <TimelineCard listing={l} onChange={setL} />
 
       {cfg.subscriptionsEnabled ? (

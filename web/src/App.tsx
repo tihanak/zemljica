@@ -16,6 +16,7 @@ import { ProfileScreen } from './screens/ProfileScreen';
 import { AdminScreen } from './screens/AdminScreen';
 import { MarketScreen } from './screens/MarketScreen';
 import { PrivateMapScreen } from './screens/PrivateMapScreen';
+import { BuildScreen, GuideScreen, TaxScreen, ToolsScreen } from './screens/ToolsScreens';
 import { LeadReplyScreen } from './screens/LeadReplyScreen';
 
 function BottomNav() {
@@ -66,6 +67,10 @@ function Shell() {
           <Route path="/admin" element={<AdminScreen />} />
           <Route path="/trziste" element={<MarketScreen />} />
           <Route path="/moja-karta" element={<PrivateMapScreen />} />
+          <Route path="/alati" element={<ToolsScreen />} />
+          <Route path="/alati/porez" element={<TaxScreen />} />
+          <Route path="/alati/gradnja" element={<BuildScreen />} />
+          <Route path="/vodici/:slug" element={<GuideScreen />} />
           <Route path="/odgovor/:token" element={<LeadReplyScreen />} />
         </Routes>
       </main>

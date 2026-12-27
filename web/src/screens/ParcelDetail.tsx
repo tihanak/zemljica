@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { fmtArea, fmtDate, isEnglish, landUseName, plural, quoted, useContactLabel, useT } from '../i18n';
 import { api, photoUrl, type Parcel } from '../lib/api';
 import { isLand, isUnit, landStyle, perimeter, plan, sidesOf, walkMinutes } from '../lib/land';
+import type { MessageKey } from '../i18n/hr';
 import { useSession } from '../lib/session';
 import { ago, shareListing } from '../lib/share';
 import { LangSwitch } from '../components/LangSwitch';
@@ -19,7 +20,9 @@ import { PropertyFacts } from '../components/PropertyFields';
 import { RentFacts } from '../components/DealFields';
 import { isRent, priceOf, unitPrice } from '../lib/deal';
 import { priceArea } from '../lib/property';
-import { titleCase, useFavorite } from './ParcelSheet';
+import { ExchangeInfo } from '../components/ExchangeFields';
+import { completeness } from '../lib/complete';
+import { Marks, titleCase, useFavorite } from './ParcelSheet';
 
 export type DetailStep = 'view' | 'walk' | 'write' | 'sent';
 
@@ -51,6 +54,7 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
   const m = rings.length ? perimeter(sidesOf(rings[0])) : 0, min = walkMinutes(m);
   const unit = isUnit(l.land_type), land = isLand(l.land_type);
   const per = land ? area : priceArea(l.land_type, l.property, area);
+  const { full } = completeness(l);
   const dropped = l.price_history.length > 1 && l.price_history[0].price_eur > l.price_eur;
 
   return (
@@ -70,6 +74,7 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
             <h1>{l.owner_quote ? quoted(l.owner_quote) : l.title}</h1>
             <p>{l.owner_name}</p>
             <OwnerBadge verifiedAt={l.verified_at} />
+            <Marks full={full} exchange={l.exchange} />
           </div>
         </div>
         {!unit && <button className="walk-btn" onClick={() => onStep('walk')}>
@@ -88,6 +93,7 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
             {per && <p><b>{isRent(l) ? unitPrice(l.price_eur / per, l, t) : priceOf(Math.max(1, Math.round(l.price_eur / per)), l, t)}</b>{t(isRent(l) && land ? 'parcel.perHa' : land || !l.property.living_m2 ? 'parcel.perM2' : 'parcel.perM2living')}</p>}
             <p><b>{p.buildings.length ? [...new Set(p.buildings.map(landUseName))].join(', ') : p.land_use.map((u) => landUseName(u.name)).join(', ') || '—'}</b>{p.buildings.length ? t('parcel.onIt') : t('parcel.cadastreUse')}</p>
           </section>
+          {l.exchange && <ExchangeInfo note={l.exchange_note} price={l.price_eur} />}
           <ComparablePrices parcelId={p.id} listingId={l.id} />
           {(l.owner_quote || l.description) && (
             <section>
@@ -109,8 +115,17 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
               ))}
             </section>
           )}
+          <section>
+            <h2>{t('guides.before')}</h2>
+            <div className="lines">
+              {!isRent(l) && <Link to={`/alati/porez?iznos=${l.price_eur}`}><Icon name="percent" /><span className="grow"><b>{t('calc.tax')}</b></span></Link>}
+              {!unit && !isRent(l) && <Link to={`/alati/gradnja?m2=${Math.round(area)}`}><Icon name="house" /><span className="grow"><b>{t('calc.build')}</b></span></Link>}
+              <Link to={isRent(l) ? '/vodici/zk-izvadak' : '/vodici/prije-kupnje'}><Icon name="guide" /><span className="grow"><b>{t(isRent(l) ? 'guides.zk' : 'guides.check')}</b></span></Link>
+            </div>
+          </section>
           <section className="trust">
             <OwnerTrust verifiedAt={l.verified_at} />
+            {full && <span><Icon name="full" size={20} />{t('full.meaning')}</span>}
             <span><Icon name="clock" size={20} />{l.reply_hours == null ? t('parcel.replyNew') : l.reply_hours <= 24 ? t('parcel.replyHours', { n: Math.max(1, Math.round(l.reply_hours)) }) : t('parcel.replyDay')}</span>
             {l.confirmed_at && <span><Icon name="check" size={20} />{t(isRent(l) ? 'parcel.confirmedAgoRent' : 'parcel.confirmedAgo', { when: ago(l.confirmed_at, t) })}</span>}
             <span className="hint">{t('parcel.noAgency')} {t('map.attribution')}.</span>
@@ -140,7 +155,7 @@ function Write({ parcel: p, onBack, onSent }: { parcel: Parcel; onBack: () => vo
   const { me } = useSession();
   const l = p.listing!;
   const land = isLand(l.land_type);
-  const quick = QUICK[!isRent(l) ? 'sale' : land ? 'lease' : 'rent'];
+  const quick: readonly MessageKey[] = [...QUICK[!isRent(l) ? 'sale' : land ? 'lease' : 'rent'], ...(l.exchange ? ['inquiry.x1' as const] : [])];
   const [picked, setPicked] = useState<number[]>([]);
   const [own, setOwn] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

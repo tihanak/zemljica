@@ -25,6 +25,9 @@ Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš č
 | Vrsta zemlje uz oglas, filtar po vrsti na karti, „Obiđi među" s vlasnikovim opisima strana | gotovo |
 | Nekretnine: kuća, stan, vikendica, stara kuća, seosko imanje, poslovni prostor, hala, turistički objekt, cijela zgrada, garaža; podaci o nekretnini (površina, sobe, kat, energetski razred...), više oglasa u istoj zgradi (migracija 013) | gotovo |
 | Svaki filtar se poništava dodirom, „Poništi sve", gumb „Natrag" na svim zaslonima koji čuva pretragu i pogled na kartu | gotovo |
+| Zamjena uz prodaju (cijena ostaje obavezna), filtar „moguća zamjena" (migracija 015) | gotovo |
+| Oznaka „Potpuni podaci": vlasnik vidi što još nedostaje, kupac vidi oznaku; uvjeti su u `web/src/lib/complete.ts` i ne ovise o provjeri vlasništva | gotovo |
+| Kalkulator poreza (kupnja, zamjena, PDV) i kalkulator KIG/KIS, vodiči na hrvatskom i engleskom; tekstovi, izvori i datum provjere u `web/src/content/guides.ts`, stope u `web/src/lib/calc.ts` | gotovo; pravila provjerena 27. 12. 2026. |
 | Besplatan osnovni oglas | gotovo; pretplata ostaje u kodu, uključuje se s `SUBSCRIPTIONS_ENABLED=true` |
 | Spremljene čestice, HR/EN sučelje, rad kao instalirana aplikacija (PWA) | gotovo |
 | Obavijesti e-mailom | samo zapis u log |
