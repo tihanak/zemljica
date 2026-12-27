@@ -428,3 +428,13 @@ svg.neighbours path:focus-visible { outline: none; stroke-width: 3; }
 .big-facts { display: flex; flex-direction: column; gap: 4px; font-size: 18px; }
 .smart.sketch .row.pair label { flex-direction: column; align-items: stretch; min-width: 0; flex: 1; font-weight: 600; }
 .smart.sketch .row.pair input { width: 100%; min-width: 0; }
+.demo-note { background: #fff4d6; color: var(--ink); border-left: 4px solid #e0a800; padding: 8px 10px; font-size: 14px; margin: 4px 0; }
+.stack .row.pair > label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.stack input:not([type=checkbox]):not([type=range]) { width: 100%; min-width: 0; }
+/* uski zaslon ili tekst uvećan na iPhoneu (125 % i više): trake vrsta zemlje se pomiču, ne režu */
+@media (max-width: 359px) {
+  .land-bar { overflow-x: auto; scrollbar-width: none; }
+  .land-bar button { flex: 1 0 auto; padding-right: 10px; }
+  .where h1 { font-size: 30px; }
+}
+.smart.sketch .row.between { flex-wrap: wrap; gap: 6px; }

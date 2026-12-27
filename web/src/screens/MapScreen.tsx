@@ -13,6 +13,7 @@ import { toast } from '../lib/toast';
 import { landStyle, LAND_GROUPS, LAND_TYPES, type LandType } from '../lib/land';
 import { pxPerMetre, saleData, type Tag } from '../lib/saleLayer';
 import { Icon } from '../components/Icon';
+import { DemoNote } from '../components/DemoNote';
 import { TopBar } from '../components/TopBar';
 import { PaintSheet, ParcelSheet } from './ParcelSheet';
 import { ParcelDetail, type DetailStep } from './ParcelDetail';
@@ -589,6 +590,7 @@ export function MapScreen({ active }: { active: boolean }) {
               <input type="checkbox" checked={siOn} onChange={(e) => setSiOn(e.target.checked)} /> {t('si.layerText')}
             </label>
             <span className="hint">{t('si.source')}</span>
+            <DemoNote k="demo.no.si" />
           </div>
           <div className="card">
             <b><Icon name="layers" size={18} /> {t('layers.zone')}</b>

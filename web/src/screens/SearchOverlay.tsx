@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { fmtArea, useT } from '../i18n';
 import { api, type AddressHit, type Ko } from '../lib/api';
 import { Icon } from '../components/Icon';
+import { DemoNote } from '../components/DemoNote';
 import { FoundList, type FoundParcel } from '../components/ParcelInsights';
 import { isEmpty, parseIntent, type Intent, type Place } from '../lib/intent';
 
@@ -71,6 +72,7 @@ function AddressFinder({ near, onPick }: { near?: [number, number]; onPick: (h: 
     <div className="field">
       <label htmlFor="addr">{t('address.label')}</label>
       <input id="addr" type="search" autoComplete="off" placeholder={t('address.ph')} value={text} onChange={(e) => setText(e.target.value)} />
+      <DemoNote k="demo.no.address" />
       {hits && hits.length === 0 && <span className="hint">{t('address.none')}</span>}
       {hits && hits.length > 0 && (
         <div className="choices">
@@ -134,6 +136,7 @@ function SmartFinder({ kos, near, onPick }: { kos: Ko[]; near?: [number, number]
       <button className="btn" disabled={busy || text.trim().length < 3}>{busy ? t('common.loading') : t('smart.go')}</button>
       {intent && isEmpty(intent) && <span className="hint">{t('smart.notUnderstood')}</span>}
       {chips.length > 0 && <div className="chips static" aria-label={t('smart.understood')}>{chips.map((c) => <span key={c}>{c}</span>)}{!intent?.place && <span>{t('smart.aroundMap')}</span>}</div>}
+      <DemoNote k="demo.no.osm" />
       {error && <div className="error">{error}</div>}
       {res && <span className="hint">{res.total === 0 ? t('smart.none') : t(res.capped ? 'smart.countMany' : 'smart.count', { n: res.total })}</span>}
       {res && <FoundList items={res.items} onOpen={onPick} />}

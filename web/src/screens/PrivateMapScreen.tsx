@@ -9,6 +9,7 @@ import { toast } from '../lib/toast';
 import { RequireLogin } from '../components/RequireLogin';
 import { TopBar } from '../components/TopBar';
 import { Icon } from '../components/Icon';
+import { DemoNote } from '../components/DemoNote';
 import { MiniMap } from '../components/MiniMap';
 import { titleCase } from './ParcelSheet';
 
@@ -45,6 +46,7 @@ function LeadCard({ lead: l, onEdit, onChange }: { lead: Lead; onEdit: () => voi
   const t = useT();
   const [link, setLink] = useState<string | null>(null);
   const [path, setPath] = useState<string | null>(null);
+  const [sure, setSure] = useState(false);
   const call = async (path: string, method = 'POST', body: unknown = {}) => {
     try { return await api(`/api/leads/${l.id}${path}`, { method, body }); } catch (e: any) { toast(e.message); return null; }
   };
@@ -92,13 +94,16 @@ function LeadCard({ lead: l, onEdit, onChange }: { lead: Lead; onEdit: () => voi
             {path && <Link className="btn alt" to={path}>{t('leads.preview')}</Link>}
           </div>
           <span className="hint">{t('leads.linkOnce')}</span>
+          <DemoNote k="demo.no.link" />
         </div>
       )}
       <div className="row wrap" style={{ gap: 8 }}>
         {!l.answered_at && <button className="btn alt" onClick={makeLink}>{l.link_active ? t('leads.newLink') : t('leads.askSeller')}</button>}
         {l.link_active && <button className="btn alt" onClick={async () => { await call('/revoke'); setLink(null); onChange(); }}>{t('leads.revoke')}</button>}
         <button className="btn alt" onClick={onEdit}>{t('leads.edit')}</button>
-        <button className="btn alt danger" onClick={async () => { if (confirm(t('leads.confirmDelete'))) { await call('', 'DELETE', undefined); onChange(); } }}>{t('leads.delete')}</button>
+        {sure
+          ? <button className="btn danger" onClick={async () => { await call('', 'DELETE', undefined); onChange(); }}>{t('leads.confirmDelete')}</button>
+          : <button className="btn alt danger" onClick={() => setSure(true)}>{t('leads.delete')}</button>}
       </div>
     </article>
   );
@@ -157,7 +162,7 @@ function LeadForm({ lead, kos, onDone }: { lead: Lead | null; kos: Ko[]; onDone:
         <textarea id="lead-paste" rows={4} value={paste} placeholder={t('leads.pastePh')} onChange={(e) => setPaste(e.target.value)} />
         <div className="row wrap" style={{ gap: 8 }}>
           <button className="btn" disabled={!paste.trim()} onClick={() => fill(paste)}>{t('leads.read')}</button>
-          {ocrSupported() && (
+          {!DEMO && ocrSupported() && (
             <label className="btn alt">
               <input type="file" accept="image/*" hidden onChange={(e) => fromImage(e.target.files?.[0])} />
               {ocr === null ? t('leads.fromShot') : t('leads.reading', { n: Math.round(ocr * 100) })}
@@ -166,6 +171,7 @@ function LeadForm({ lead, kos, onDone }: { lead: Lead | null; kos: Ko[]; onDone:
         </div>
         {found && <span className="hint" role="status">{found}</span>}
         <span className="hint">{t('leads.onDevice')}</span>
+        <DemoNote k="demo.no.ocr" />
       </div>}
       {locked && <p className="hint">{t('leads.locked')}</p>}
       <label className="label">{t('leads.f.title')}<input value={d.title} disabled={locked} maxLength={200} onChange={set('title')} /></label>

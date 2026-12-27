@@ -40,7 +40,9 @@ export function MiniMap({ center, zoom = 17, highlight, points, lines, threeD, o
     const sources: Record<string, maplibregl.SourceSpecification> = DEMO
       ? { parcels: { type: 'geojson', data: `${base}demo/cestice.json` }, buildings: { type: 'geojson', data: `${base}demo/zgrade.json` } }
       : { katastar: { type: 'vector', tiles: [`${location.origin}/tiles/{z}/{x}/{y}.pbf`], minzoom: 14, maxzoom: 18 } };
-    if (threeD) {
+    // pregled ne smije dohvaćati podatke s drugih poslužitelja: ondje 3D bez terena
+    const relief = threeD && !DEMO;
+    if (relief) {
       sources.dem = { type: 'raster-dem', tiles: [TERRARIUM], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Mapzen Terrain Tiles (EU-DEM, SRTM)' };
       sources.shade = { type: 'raster-dem', tiles: [TERRARIUM], encoding: 'terrarium', tileSize: 256, maxzoom: 14 };
     }
@@ -56,7 +58,7 @@ export function MiniMap({ center, zoom = 17, highlight, points, lines, threeD, o
           layers: [
             { id: 'bg', type: 'background', paint: { 'background-color': C.road } },
             { id: 'parcels-fill', type: 'fill', ...src('parcels'), paint: { 'fill-color': C.white } } as any,
-            ...(threeD ? [{ id: 'shade', type: 'hillshade' as const, source: 'shade', paint: { 'hillshade-exaggeration': 0.35, 'hillshade-shadow-color': C.ink } }] : []),
+            ...(relief ? [{ id: 'shade', type: 'hillshade' as const, source: 'shade', paint: { 'hillshade-exaggeration': 0.35, 'hillshade-shadow-color': C.ink } }] : []),
             { id: 'parcels-line', type: 'line', ...src('parcels'), paint: { 'line-color': C.hedge, 'line-width': 1 } } as any,
             { id: 'hl-fill', type: 'fill', source: 'hl', paint: { 'fill-color': C.ink, 'fill-opacity': 0.12 } },
             { id: 'hl-line', type: 'line', source: 'hl', layout: { 'line-join': 'round' }, paint: { 'line-color': C.ink, 'line-width': 4 } },
@@ -75,7 +77,7 @@ export function MiniMap({ center, zoom = 17, highlight, points, lines, threeD, o
     }
     m.addControl(new maplibregl.NavigationControl({ visualizePitch: true, showCompass: !!threeD }), 'top-right');
     m.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
-    if (threeD) m.on('load', () => m.setTerrain({ source: 'dem', exaggeration: 1.6 }));
+    if (relief) m.on('load', () => m.setTerrain({ source: 'dem', exaggeration: 1.6 }));
     m.on('click', (e) => click.current?.([e.lngLat.lng, e.lngLat.lat]));
     map.current = m;
     return () => { m.remove(); map.current = null; };

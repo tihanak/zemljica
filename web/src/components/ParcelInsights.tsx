@@ -2,6 +2,7 @@
  * Faza 4 Ivanove Zemljice na kartici čestice: teren i sunce, okolica (sadržaji), prostorni plan, slični oblici.
  */
 import { MiniMap } from './MiniMap';
+import { DemoNote } from './DemoNote';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { fmtArea, useT } from '../i18n';
 import { api, type Parcel } from '../lib/api';
@@ -80,7 +81,8 @@ export function Surroundings({ parcel: p, onClose }: { parcel: Parcel; onClose: 
   return (
     <Panel title={t('nearby.title')} onClose={onClose}>
       {!r && <p>{t('common.loading')}</p>}
-      {r && !r.as_of && <p className="hint">{t('nearby.none')}</p>}
+      <DemoNote k="demo.no.nearby" />
+      {r && !r.as_of && !DEMO && <p className="hint">{t('nearby.none')}</p>}
       {r?.as_of && <>
         <div className="lines">
           {r.items.map((x) => (
@@ -109,6 +111,7 @@ export function PlanMap({ parcel: p, geometry, onClose }: { parcel: Parcel; geom
   useEffect(() => setFailed(false), [pick, pad]);
   return (
     <Panel title={t('plan.title')} onClose={onClose}>
+      <DemoNote k="demo.no.plan" />
       {!plans && <p>{t('common.loading')}</p>}
       {plans?.length === 0 && <p className="hint">{t('plan.none')}</p>}
       {layer && <>
@@ -177,6 +180,7 @@ export function ThreeD({ parcel: p, geometry, onClose }: { parcel: Parcel; geome
   const t = useT();
   return (
     <Panel title={t('threeD.title')} onClose={onClose}>
+      <DemoNote k="demo.no.terrain3d" />
       <MiniMap className="tall" threeD center={[p.lng, p.lat]} zoom={16.6} highlight={geometry} label={t('threeD.title')} />
       <span className="hint">{t('threeD.note')}</span>
     </Panel>
@@ -232,6 +236,7 @@ export function FieldMeasure({ parcel: p, geometry, onClose }: { parcel: Parcel;
       <MiniMap center={[p.lng, p.lat]} zoom={17.5} highlight={geometry} onClick={(c) => setFrom({ ll: c })} label={t('field.title')}
         points={from ? [from.ll] : []} lines={res?.corner ? [[from!.ll, res.corner.ll]] : []} className="tall" />
       <button className="btn alt" onClick={here}><Icon name="gps" size={20} />{t('map.myLocation')}</button>
+      <DemoNote k="demo.no.gps" />
       {gpsError && <span className="hint">{t('map.gpsDenied')}</span>}
       {res && (
         <div className="big-facts">
