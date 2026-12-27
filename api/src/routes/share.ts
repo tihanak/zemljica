@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { one } from '../db.js';
 import { publicName } from '../lib/auth.js';
+import { isUnit } from '../lib/land.js';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const eur = (n: number) => new Intl.NumberFormat('hr-HR').format(n) + ' €';
@@ -9,7 +10,9 @@ const eur = (n: number) => new Intl.NumberFormat('hr-HR').format(n) + ' €';
 /** Boja zemlje i teksta na njoj, kao u web/src/brand.ts. */
 const LAND: Record<string, [string, string]> = {
   maslinik: ['#A9BF3A', '#12222E'], vocnjak: ['#A9BF3A', '#12222E'], vinograd: ['#8C1F56', '#FFFFFF'], oranica: ['#FFC91F', '#12222E'],
-  livada: ['#3DBB74', '#12222E'], suma: ['#0F6A50', '#FFFFFF'], kuca: ['#D4342C', '#FFFFFF'],
+  livada: ['#3DBB74', '#12222E'], suma: ['#0F6A50', '#FFFFFF'],
+  ...Object.fromEntries(['kuca', 'stan', 'vikendica', 'stara', 'imanje'].map((k) => [k, ['#D4342C', '#FFFFFF']])),
+  ...Object.fromEntries(['poslovni', 'hala', 'turizam', 'zgrada', 'garaza'].map((k) => [k, ['#2B5FA8', '#FFFFFF']])),
 };
 
 /** Oblik čestice kao SVG put u okviru 0..1000 (isti postupak kao u aplikaciji). */
@@ -32,7 +35,7 @@ export async function shareRoutes(app: FastifyInstance) {
   app.get('/o/:id', async (req, reply) => {
     const { id } = z.object({ id: z.string().uuid() }).safeParse(req.params).data ?? { id: '' };
     const l = id ? await one(
-      `SELECT l.id, l.title, l.price_eur, l.owner_quote, l.land_type, u.display_name,
+      `SELECT l.id, l.title, l.price_eur, l.owner_quote, l.land_type, l.property, u.display_name,
               (SELECT ST_AsGeoJSON(ST_Union(p.geom), 6)::json FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id) AS geometry,
               (SELECT string_agg(p.broj, ', ' ORDER BY p.broj) FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id) AS brojevi,
               (SELECT min(p.id) FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id) AS parcel_id,
@@ -43,9 +46,12 @@ export async function shareRoutes(app: FastifyInstance) {
     reply.type('text/html; charset=utf-8');
     if (!l) return reply.status(404).send('<!DOCTYPE html><meta charset="utf-8"><title>zemljica</title><p style="font-family:sans-serif;padding:24px">Ovaj oglas više nije aktivan.</p>');
     const land = LAND[l.land_type] ?? LAND.livada;
+    // kod stana ili prostora kupca zanima njegova površina, a ne površina čestice
+    const m2 = isUnit(l.land_type) ? Number(l.property?.living_m2 ?? 0) : Number(l.area);
+    const area = m2 ? `${new Intl.NumberFormat('hr-HR').format(Math.round(m2))} m²` : '';
     const origin = `${req.protocol}://${req.headers.host}`;
     const img = l.photo ? `${origin}/api/listings/${l.id}/photos/${l.photo}` : '';
-    const desc = `${l.owner_quote ? `„${l.owner_quote}” ` : ''}k.č. ${l.brojevi}, ${l.ko} · ${new Intl.NumberFormat('hr-HR').format(Math.round(l.area))} m² · ${eur(l.price_eur)}`;
+    const desc = `${l.owner_quote ? `„${l.owner_quote}” ` : ''}k.č. ${l.brojevi}, ${l.ko}${area && ` · ${area}`} · ${eur(l.price_eur)}`;
     return reply.send(`<!DOCTYPE html><html lang="hr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(l.title)} · zemljica</title>
 <meta property="og:title" content="${esc(l.title)} · ${esc(eur(l.price_eur))}"><meta property="og:description" content="${esc(desc)}">
@@ -64,10 +70,10 @@ ${img ? `<img src="${esc(img)}" alt="">` : ''}
 ${l.owner_quote ? `<p class="q">„${esc(l.owner_quote)}”</p>` : ''}
 <div class="p">${esc(eur(l.price_eur))}</div>
 <h1>${esc(l.title)}</h1>
-<div>k.č. ${esc(l.brojevi)}, K.O. ${esc(l.ko)}, ${esc(new Intl.NumberFormat('hr-HR').format(Math.round(l.area)))} m²</div>
+<div>k.č. ${esc(l.brojevi)}, K.O. ${esc(l.ko)}${area && `, ${esc(area)}`}</div>
 <svg viewBox="0 0 1000 1000" role="img" aria-label="Oblik čestice"><path d="${shapePath(l.geometry)}" fill="#fff" stroke="#12222E" stroke-width="14" stroke-linejoin="round"/></svg>
 <small class="s">${esc(publicName(l.display_name))} prodaje izravno, provjereno vlasništvo. Bez agencije i bez provizije.</small>
-<a class="b" href="/?cestica=${esc(l.parcel_id)}">Otvori na karti i javi se vlasniku</a>
+<a class="b" href="/?cestica=${esc(l.parcel_id)}&amp;oglas=${esc(l.id)}">Otvori na karti i javi se vlasniku</a>
 <small class="s">Sadrži podatke Državne geodetske uprave.</small>
 </main></body></html>`);
   });

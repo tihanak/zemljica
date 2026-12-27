@@ -6,7 +6,7 @@ import { DEMO } from './api';
 import { polys, type Poly } from './geo';
 
 // ---------- tipovi odgovora poslužitelja ----------
-export interface RadiusItem { id: string; title: string; kind: 'zemljiste' | 'kuca'; land_type: string; price_eur: number; area_m2: number; parcel_id: number; use: string | null; lng: number; lat: number; dist_m: number }
+export interface RadiusItem { id: string; title: string; kind: 'zemljiste' | 'kuca' | 'nekretnina'; land_type: string; price_eur: number; area_m2: number | null; parcel_id: number; use: string | null; lng: number; lat: number; dist_m: number }
 export interface RadiusResult { total: number; items: RadiusItem[] }
 export interface Neighbour { id: number; broj: string; area_m2: number; use: string | null; shared_m: number; geometry: Poly }
 export interface ParcelGroup { parcels: { id: number; broj: string; area_m2: number; ko_name: string }[]; area_m2: number; geometry: Poly }

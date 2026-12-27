@@ -2,7 +2,7 @@
  * Pametna pretraga (prema Ivanovom smart.js): opis idealne čestice običnim riječima, na hrvatskom ili engleskom,
  * pretvara se u kriterije. "Blizu Varaždina, 800–1.500 m² do 50.000 €, ravna, južna strana, blizu škole".
  */
-import type { LandType } from './land';
+import { isUnit, type LandType } from './land';
 
 export type PoiKind = 'school' | 'kindergarten' | 'shop' | 'pharmacy' | 'hospital' | 'junction';
 export interface Place { id: number; name: string; lng: number; lat: number }
@@ -14,6 +14,10 @@ export interface Intent {
   maxArea?: number;
   maxPrice?: number;
   landTypes?: LandType[];
+  /** podaci iz oglasa nekretnine */
+  minRooms?: number;
+  minLiving?: number;
+  maxLiving?: number;
   built?: 'empty' | 'has';
   maxSlope?: number;
   aspect?: 'N' | 'E' | 'S' | 'W';
@@ -43,8 +47,15 @@ const unitFactor = (u: string) => (/^(ha|hektar)/.test(u) ? 10000 : /^jutr/.test
 const LAND: [RegExp, LandType][] = [
   [/\boranic\w*|\bnjiv\w*|\barable/, 'oranica'], [/\blivad\w*|\bpasnjak\w*|\bmeadow/, 'livada'], [/\bsum\w*\b|\bforest|\bwood/, 'suma'],
   [/\bvinograd\w*|\bvineyard/, 'vinograd'], [/\bvocnjak\w*|\borchard/, 'vocnjak'], [/\bmaslinik\w*|\bmaslin\w*|\bolive/, 'maslinik'],
-  [/\bkuc[aueomi]\b|\bkucom\b|\bhouse\b|\bvikendic\w*/, 'kuca'],
+  [/\b(star\w*|kamen\w*) kuc[aueio]\b|\b(stone|old) house/, 'stara'],
+  [/\bkuc[aueomi]\b|\bkucom\b|\bhouse\b/, 'kuca'],
+  [/\bstan(a|u|om|ovi|ova|ove|ovima)?\b|\bapartman\w*|\bgarsonijer\w*|\bflats?\b|\bapartments?\b/, 'stan'],
+  [/\bvikendic\w*|\bcottage|\bholiday home/, 'vikendica'], [/\bimanj\w*|\bgospodarstv\w*|\bfarm\b|\bhomestead/, 'imanje'],
+  [/\bposlovn\w*|\blokal\w*|\bured\w*|\bordinacij\w*|\boffice|\bcommercial/, 'poslovni'], [/\bhal[aeiu]\b|\bskladist\w*|\bwarehouse/, 'hala'],
+  [/\bhotel\w*|\bhostel\w*|\bpansion\w*|\bkamp\w*|\bturistick\w* objek\w*/, 'turizam'], [/\b(cijel\w*|stamben\w*|poslovn\w*) zgrad\w*|\bwhole building/, 'zgrada'],
+  [/\bgaraz\w*|\bparkirn\w*|\bparking\w*|\bgarage/, 'garaza'],
 ];
+const ROOMS: [RegExp, number][] = [[/\bjednosob\w*/, 1], [/\bdvosob\w*/, 2], [/\btrosob\w*/, 3], [/\bcetverosob\w*/, 4]];
 const AMENITY: [RegExp, PoiKind, number][] = [
   [/\bskol\w*|\bschool/, 'school', 2], [/\bvrtic\w*|\bkindergarten/, 'kindergarten', 2], [/\btrgovin\w*|\bduca?n\w*|\bshop\b|\bsupermarket/, 'shop', 2],
   [/\bljekarn\w*|\bpharmacy/, 'pharmacy', 3], [/\bbolnic\w*|\bhospital/, 'hospital', 15], [/\bautocest\w*|\bmotorway|\bhighway/, 'junction', 10],
@@ -98,7 +109,15 @@ export function parseIntent(raw: string, places: Place[]): Intent {
   if (money && !(range && money.index === range.index)) out.maxPrice = num(money[1], money[2]);
 
   const lands = LAND.filter(([re]) => re.test(t)).map(([, l]) => l);
-  if (lands.length) out.landTypes = [...new Set(lands)];
+  if (lands.length) {
+    // "stara kuća" je već posebna vrsta, a "poslovna zgrada" nije poslovni prostor
+    const drop: LandType[] = [...(lands.includes('stara') ? ['kuca' as const] : []), ...(lands.includes('zgrada') ? ['poslovni' as const] : [])];
+    out.landTypes = [...new Set(lands)].filter((l) => !drop.includes(l));
+    // stan od 60 m²: misli se na površinu stana, a ne čestice
+    if (out.landTypes.every(isUnit)) { out.minLiving = out.minArea; out.maxLiving = out.maxArea; delete out.minArea; delete out.maxArea; }
+  }
+  const rooms = t.match(/\b(\d+)\s*(?:\+\s*)?(?:sob[aeiu]?\b|sobn\w*|-sobn\w*|bedrooms?|rooms?)/), word = ROOMS.find(([re]) => re.test(t));
+  if (rooms) out.minRooms = Number(rooms[1]); else if (word) out.minRooms = word[1];
   if (/\b(neizgraden\w*|prazn\w*|bez (kuce|objekt\w*|zgrad\w*|gradevin\w*)|vacant|empty|unbuilt)\b/.test(t)) out.built = 'empty';
   else if (/\b(s|sa|with)( (postojec\w*|star\w*|mal\w*|kamen\w*|an?|old|existing))? (kucom|objektom|zgradom|vikendicom|house|building|cottage)\b|\brusevin\w*|\bruin/.test(t)) out.built = 'has';
   if (/\b(ravn\w*|bez nagiba|flat|level)\b/.test(t)) out.maxSlope = 3;
@@ -128,4 +147,4 @@ export function parseIntent(raw: string, places: Place[]): Intent {
 }
 
 /** Je li išta prepoznato. */
-export const isEmpty = (i: Intent) => Object.keys(i).length === 0;
+export const isEmpty = (i: Intent) => Object.values(i).every((v) => v === undefined);

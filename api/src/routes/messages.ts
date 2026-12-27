@@ -122,7 +122,7 @@ export async function messageRoutes(app: FastifyInstance) {
               ST_AsGeoJSON(p.geom, 7)::json AS geometry, l.price_eur, l.land_type, l.owner_name
        FROM favorite f JOIN parcel p ON p.id = f.parcel_id JOIN cadastral_municipality k ON k.id = p.ko_id
        LEFT JOIN LATERAL (SELECT ll.price_eur, ll.land_type, u.display_name AS owner_name
-         FROM live_listing ll JOIN listing_parcel lp ON lp.listing_id = ll.id JOIN app_user u ON u.id = ll.owner_id WHERE lp.parcel_id = p.id LIMIT 1) l ON true
+         FROM live_listing ll JOIN listing_parcel lp ON lp.listing_id = ll.id JOIN app_user u ON u.id = ll.owner_id WHERE lp.parcel_id = p.id ORDER BY ll.price_eur LIMIT 1) l ON true
        WHERE f.user_id = $1 ORDER BY f.created_at DESC`,
       [req.user.id],
     ).then((rows) => rows.map((r) => ({ ...r, owner_name: r.owner_name && publicName(r.owner_name) }))),

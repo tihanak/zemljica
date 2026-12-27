@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { fmtArea, fmtEur, useT } from '../i18n';
 import { api, type BuyerRequest, type Ko, type MyLand, type PrivateInquiry, type RequestMatches } from '../lib/api';
-import { landStyle, LAND_TYPES, type LandType } from '../lib/land';
+import { landStyle, LAND_TYPES, REALTY_TYPES, type LandType } from '../lib/land';
 import { toast } from '../lib/toast';
 import { RequireLogin } from '../components/RequireLogin';
 import { TopBar } from '../components/TopBar';
@@ -153,7 +153,7 @@ function NewRequest({ onDone }: { onDone: () => void }) {
       <div className="row pair">
         <div className="field"><label htmlFor="rb">{t('market.budgetLabel')}</label><input id="rb" inputMode="numeric" value={f.budget} onChange={set('budget')} /></div>
         <div className="field"><label htmlFor="rl">{t('land.pick')}</label>
-          <select id="rl" value={f.land} onChange={set('land')}><option value="">{t('market.anyLand')}</option>{LAND_TYPES.map((k) => <option key={k} value={k}>{t(`land.${k}`)}</option>)}</select></div>
+          <select id="rl" value={f.land} onChange={set('land')}><option value="">{t('market.anyLand')}</option>{([['land.group.land', LAND_TYPES], ['land.group.realty', REALTY_TYPES]] as const).map(([g, ks]) => <optgroup key={g} label={t(g)}>{ks.map((k) => <option key={k} value={k}>{t(`land.${k}`)}</option>)}</optgroup>)}</select></div>
       </div>
       <div className="field"><label htmlFor="rnote">{t('market.note')}</label><textarea id="rnote" rows={2} maxLength={1000} value={f.note} onChange={set('note')} /></div>
       <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.priv} onChange={set('priv')} /> {t('market.includePrivate')}</label>
@@ -185,7 +185,7 @@ function Matches({ request: r }: { request: BuyerRequest }) {
     <div className="matches">
       {none && <p className="hint">{t('market.noMatches')}</p>}
       {m.listings.map((x) => (
-        <button key={x.id} className="band" style={landStyle(x.land_type)} onClick={() => nav(`/?cestica=${x.parcel_id}`)}>
+        <button key={x.id} className="band" style={landStyle(x.land_type)} onClick={() => nav(`/?cestica=${x.parcel_id}&oglas=${x.id}`)}>
           <span className="grow"><b>{x.title}</b>k.č. {x.broj}, K.O. {titleCase(x.ko_name)}</span><b>{fmtEur(x.price_eur)}</b>
         </button>
       ))}

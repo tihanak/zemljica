@@ -21,13 +21,14 @@ const SHARED_SQL = (a: string, b: string) =>
 /** Središte i površina svakog javnog oglasa (sve njegove čestice zajedno). */
 const LIVE_CENTRES = `
   SELECT l.id, l.title, l.kind, l.land_type, l.price_eur, l.owner_id,
-         sum(p.area_m2) AS area_m2, min(p.id) AS parcel_id,
-         (array_agg(p.land_use->0->>'name' ORDER BY p.area_m2 DESC))[1] AS use,
+         listing_area(l.land_type, l.property, sum(p.area_m2)) AS area_m2, min(p.id) AS parcel_id,
+         -- zemljišta se uspoređuju po načinu uporabe iz katastra, a nekretnine po svojoj vrsti
+         CASE WHEN is_land(l.land_type) OR l.land_type = 'kuca' THEN (array_agg(p.land_use->0->>'name' ORDER BY p.area_m2 DESC))[1] ELSE l.land_type END AS use,
          ST_Centroid(ST_Collect(p.geom)) AS centre
   FROM live_listing l
   JOIN listing_parcel lp ON lp.listing_id = l.id
   JOIN parcel p ON p.id = lp.parcel_id
-  GROUP BY l.id, l.title, l.kind, l.land_type, l.price_eur, l.owner_id`;
+  GROUP BY l.id, l.title, l.kind, l.land_type, l.price_eur, l.owner_id, l.property`;
 
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
@@ -100,12 +101,13 @@ export async function exploreRoutes(app: FastifyInstance) {
   /** Usporedive cijene: barem tri druga oglasa u 10 km, iste namjene i 0,5 do 2 puta površine. */
   app.get('/api/parcels/:id/comparables', async (req) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
+    const { oglas } = z.object({ oglas: z.string().uuid().optional().catch(undefined) }).parse(req.query);
     const base = await one<{ listing_id: string | null; area_m2: number; use: string | null; centre: string; price_eur: number | null }>(
       `WITH c AS (${LIVE_CENTRES})
-       SELECT 0 AS o, c.id AS listing_id, c.area_m2, c.use, c.centre, c.price_eur FROM c JOIN listing_parcel lp ON lp.listing_id = c.id WHERE lp.parcel_id = $1
+       SELECT 0 AS o, c.id AS listing_id, c.area_m2, c.use, c.centre, c.price_eur FROM c JOIN listing_parcel lp ON lp.listing_id = c.id WHERE lp.parcel_id = $1 AND ($2::uuid IS NULL OR c.id = $2)
        UNION ALL
        SELECT 1, NULL, p.area_m2, p.land_use->0->>'name', ST_PointOnSurface(p.geom), NULL FROM parcel p WHERE p.id = $1
-       ORDER BY o LIMIT 1`, [id]);
+       ORDER BY o LIMIT 1`, [id, oglas ?? null]);
     if (!base) throw notFound('Čestica nije pronađena');
     const rows = await q<{ id: string; title: string; price_eur: number; area_m2: number; dist_m: number; parcel_id: number }>(
       `WITH c AS (${LIVE_CENTRES})

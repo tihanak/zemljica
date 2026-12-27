@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { fmtArea, fmtDate, fmtEur, useT } from '../i18n';
-import { landStyle, noteFor, pathOf, plan, box, r1, ringsPath, sidesOf, type LandType } from '../lib/land';
+import { isUnit, kindOf, landStyle, noteFor, pathOf, plan, box, r1, ringsPath, sidesOf, type LandType } from '../lib/land';
 import { brand } from '../brand';
 import { useSession } from '../lib/session';
 import { LandPicker, suggestLand, titleCase } from './ParcelSheet';
@@ -14,6 +14,8 @@ import { ParcelShape } from '../components/ParcelShape';
 import { NotesEditor } from '../components/NotesEditor';
 import type { DayNotes, StoryItem } from '../lib/api';
 import { Icon } from '../components/Icon';
+import { PropertyFields } from '../components/PropertyFields';
+import { fieldsOf, fromDraft, needsEnergy, toDraft, type PropertyDraft } from '../lib/property';
 import type { MessageKey } from '../i18n/hr';
 
 
@@ -61,6 +63,8 @@ export function NewListingScreen() {
   const [kos, setKos] = useState<Ko[]>([]);
   const [parcels, setParcels] = useState<{ id: number; broj: string; area_m2: number; ko_name: string }[]>([]);
   const [land, setLand] = useState<LandType | null>(null);
+  const [prop, setProp] = useState<PropertyDraft>({});
+  const [unit, setUnit] = useState('');
   const [title, setTitle] = useState('');
   const [quote, setQuote] = useState('');
   const [description, setDescription] = useState('');
@@ -78,7 +82,7 @@ export function NewListingScreen() {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      const l = await api<Listing>('/api/listings', { body: { kind: land === 'kuca' ? 'kuca' : 'zemljiste', landType: land ?? undefined, title, description, priceEur: Number(price.replace(/\D/g, '')), ownerQuote: quote || undefined, parcelIds: parcels.map((p) => p.id) } });
+      const l = await api<Listing>('/api/listings', { body: { kind: land ? kindOf(land) : 'zemljiste', landType: land ?? undefined, property: land ? fromDraft(prop, land) : undefined, unitLabel: land && isUnit(land) ? unit.trim() : undefined, title, description, priceEur: Number(price.replace(/\D/g, '')), ownerQuote: quote || undefined, parcelIds: parcels.map((p) => p.id) } });
       nav(`/prodajem/${l.id}`, { replace: true });
     } catch (err: any) { setError(err.message); } finally { setBusy(false); }
   };
@@ -108,6 +112,7 @@ export function NewListingScreen() {
         <h3>{t('sell.step2')}</h3>
         <span className="label">{t('map.whichLand')}</span>
         <LandPicker value={land} onPick={setLand} />
+        {land && <PropertyFields type={land} value={prop} onChange={setProp} unitLabel={unit} onUnitLabel={setUnit} />}
         <div className="field">
           <label htmlFor="quote">{t('sell.quote')}</label>
           <textarea id="quote" className="quote-input" maxLength={200} placeholder={t('sell.quotePh')} value={quote} onChange={(e) => setQuote(e.target.value)} />
@@ -165,6 +170,7 @@ export function ListingScreen() {
   };
   if (!l) return <Page>{error ? <div className="error">{error}</div> : <p>{t('common.loading')}</p>}</Page>;
   const hasDocs = l.documents.some((d) => d.doc_type === 'osobna') && l.documents.some((d) => d.doc_type === 'zk_izvadak');
+  const missing = isUnit(l.land_type) && !l.property.living_m2 ? 'prop.needArea' : needsEnergy(l.land_type) && !l.property.energy ? 'prop.needEnergy' : null;
 
   return (
     <Page>
@@ -178,10 +184,12 @@ export function ListingScreen() {
       {['draft', 'rejected', 'approved', 'paused'].includes(l.status) && <PriceCard l={l} onSave={(p) => act('', { priceEur: p }, 'PATCH')} />}
       <div className="lines">
         {l.parcels.map((p) => (
-          <Link key={p.id} to={`/?cestica=${p.id}`}><Icon name="map" /><span className="grow">k.č. {p.broj}, {titleCase(p.ko_name)}</span><b>{fmtArea(p.area_m2)}</b></Link>
+          <Link key={p.id} to={`/?cestica=${p.id}${l.is_live ? `&oglas=${l.id}` : ''}`}><Icon name="map" /><span className="grow">k.č. {p.broj}, {titleCase(p.ko_name)}</span><b>{fmtArea(p.area_m2)}</b></Link>
         ))}
       </div>
       {error && <div className="error">{error}</div>}
+
+      {fieldsOf(l.land_type).length > 0 && <PropertyCard key={l.land_type} listing={l} onChange={setL} />}
 
       <section className="card">
         <h3>{t('listing.verifyTitle')}</h3>
@@ -196,14 +204,15 @@ export function ListingScreen() {
             <DocUpload listing={l} docType="zk_izvadak" onDone={setL} />
             <DocUpload listing={l} docType="punomoc" onDone={setL} />
             {['draft', 'rejected'].includes(l.status) && (
-              <button className="btn btn-block" disabled={!hasDocs} onClick={() => act('/submit')}>{t('listing.submit')}</button>
+              <>{missing && <span className="hint"><b>{t(missing)}</b></span>}
+              <button className="btn btn-block" disabled={!hasDocs || !!missing} onClick={() => act('/submit')}>{t('listing.submit')}</button></>
             )}
           </>
         )}
       </section>
 
       <TextCard listing={l} onChange={setL} />
-      <SidesCard listing={l} onChange={setL} />
+      {!isUnit(l.land_type) && <SidesCard listing={l} onChange={setL} />}
       <StoryCard listing={l} onChange={setL} />
       <TimelineCard listing={l} onChange={setL} />
 
@@ -411,17 +420,44 @@ function TimelineCard({ listing: l, onChange }: { listing: Listing; onChange: (l
   );
 }
 
+/** Podaci o nekretnini: površina, sobe, kat, energetski razred. Oznaka stana se nakon provjere više ne mijenja. */
+function PropertyCard({ listing: l, onChange }: { listing: Listing; onChange: (l: Listing) => void }) {
+  const t = useT();
+  const [draft, setDraft] = useState<PropertyDraft>(() => toDraft(l.property));
+  const [unit, setUnit] = useState(l.unit_label ?? '');
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      onChange(await api<Listing>(`/api/listings/${l.id}`, { method: 'PATCH', body: { property: fromDraft(draft, l.land_type), unitLabel: isUnit(l.land_type) ? unit.trim() : undefined } }));
+      setSaved(true);
+    } catch (err: any) { setError(err.message); }
+  };
+  return (
+    <form className="card" onSubmit={save}>
+      <h3>{t('prop.title')}</h3>
+      <PropertyFields type={l.land_type} value={draft} onChange={(v) => { setSaved(false); setDraft(v); }} unitLabel={unit} onUnitLabel={(v) => { setSaved(false); setUnit(v); }} />
+      {error && <div className="error">{error}</div>}
+      <button className="btn btn-block">{saved ? t('listing.saved') : t('listing.save')}</button>
+    </form>
+  );
+}
+
 /** Naslov, opis i vrsta zemlje (brza objava s karte naslov složi sama, pa ga vlasnik ovdje popravi). */
 function TextCard({ listing: l, onChange }: { listing: Listing; onChange: (l: Listing) => void }) {
   const t = useT();
   const [title, setTitle] = useState(l.title);
   const [description, setDescription] = useState(l.description);
   const [land, setLand] = useState<LandType>(l.land_type);
+  const [unit, setUnit] = useState(l.unit_label ?? '');
+  const needLabel = isUnit(land) && !isUnit(l.land_type);
   const [error, setError] = useState<string | null>(null);
   const same = title === l.title && description === l.description && land === l.land_type;
   const save = async () => {
     setError(null);
-    try { onChange(await api<Listing>(`/api/listings/${l.id}`, { method: 'PATCH', body: { title, description, landType: land } })); } catch (e: any) { setError(e.message); }
+    try { onChange(await api<Listing>(`/api/listings/${l.id}`, { method: 'PATCH', body: { title, description, landType: land, unitLabel: needLabel ? unit.trim() : undefined } })); } catch (e: any) { setError(e.message); }
   };
   return (
     <section className="card">
@@ -429,8 +465,9 @@ function TextCard({ listing: l, onChange }: { listing: Listing; onChange: (l: Li
       <div className="field"><label htmlFor="lt">{t('sell.titleLabel')}</label><input id="lt" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
       <div className="field"><label htmlFor="ld">{t('sell.desc')}</label><textarea id="ld" maxLength={4000} placeholder={t('sell.descPh')} value={description} onChange={(e) => setDescription(e.target.value)} /></div>
       <LandPicker value={land} onPick={setLand} />
+      {needLabel && <div className="field"><label htmlFor="lu">{t('prop.unit')}</label><input id="lu" maxLength={60} placeholder={t('prop.unitPh')} value={unit} onChange={(e) => setUnit(e.target.value)} /><span className="hint">{t('prop.unitHint')}</span></div>}
       {error && <div className="error">{error}</div>}
-      <button className="btn btn-block" disabled={same || title.trim().length < 3} onClick={save}>{t('listing.save')}</button>
+      <button className="btn btn-block" disabled={same || title.trim().length < 3 || (needLabel && !unit.trim())} onClick={save}>{t('listing.save')}</button>
     </section>
   );
 }

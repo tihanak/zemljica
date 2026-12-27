@@ -6,7 +6,7 @@
  *   npm run export:demo -w api
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pool, q, one } from '../db.js';
@@ -18,15 +18,20 @@ const ENV = `ST_MakeEnvelope(${BBOX.join(',')}, 4326)`;
 
 type Note = { t: 'line'; pts: [number, number][] } | { t: 'text'; x: number; y: number; s: string };
 const EXAMPLES: {
-  near: [number, number]; use: string; min: number; max: number; house?: boolean; kind: 'kuca' | 'zemljiste';
+  near: [number, number]; use: string; min: number; max: number; house?: boolean; kind: 'kuca' | 'zemljiste' | 'nekretnina';
   title: string; owner: string; quote: string; price: number; description: string; notes: Note[]; photo?: string;
   story: { year: string; text: string }[]; day?: { morning: string; noon: string; evening: string };
   /** Vrsta zemlje kad je vlasnik odabrao drukčiju od katastra, i opisi strana međe redom obilaska. */
   land?: string; sides?: string[];
+  /** Namjena zgrade iz katastra koja mora stajati na čestici (uz `house` je to KUĆA). */
+  building?: string;
+  /** Nekretnine: podaci iz oglasa, oznaka dijela zgrade i naslov primjera s kojim dijeli zgradu. */
+  property?: Record<string, unknown>; unit?: string; sameAs?: string;
 }[] = [
   {
     near: [16.3285, 46.2995], use: 'DVORIŠTE', min: 650, max: 1400, house: true, kind: 'kuca', owner: 'Ivana Horvat',
     title: 'Obiteljska kuća s dvorištem i orahom', price: 245000,
+    property: { living_m2: 148, rooms: 5, baths: 2, floors: 2, year: 1978, condition: 'useljivo', energy: 'C', heating: 'plin', parking: 2, papers: 'uporabna', extras: ['terasa', 'vrt', 'spremiste', 'struja', 'voda', 'kanalizacija'] },
     quote: 'Tu smo odgojili troje djece, a orah u dvorištu stariji je od kuće.',
     description: 'Kuća iz 1978., obnovljena 2015. (krov, stolarija, plinsko grijanje). Dvorište ograđeno, voćke i vrt. Do centra 15 minuta pješice.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
     notes: [{ t: 'text', x: 300, y: 430, s: 'orah, 70 god.' }, { t: 'line', pts: [[380, 600], [430, 640], [500, 655], [580, 640]] }, { t: 'text', x: 420, y: 720, s: 'vrt' }],
@@ -67,6 +72,7 @@ const EXAMPLES: {
   {
     near: [16.3405, 46.3040], use: 'DVORIŠTE', min: 400, max: 1500, house: true, kind: 'kuca', owner: 'Mirjana Šimić',
     title: 'Drvena kuća s vrtom', price: 168000,
+    property: { living_m2: 96, rooms: 3, baths: 1, floors: 1, year: 1983, condition: 'useljivo', energy: 'D', heating: 'plin', parking: 1, papers: 'uporabna', extras: ['terasa', 'vrt', 'struja', 'voda', 'kanalizacija'] },
     quote: 'Otac ju je sam složio od ariša. Svaka greda ima svoju priču.',
     description: 'Drvena kuća od ariša, dvije spavaće sobe, terasa i uređen vrt. Plin, struja i voda priključeni.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
     notes: [{ t: 'text', x: 320, y: 480, s: 'terasa' }, { t: 'line', pts: [[300, 540], [360, 560], [440, 560]] }],
@@ -98,7 +104,79 @@ const EXAMPLES: {
     notes: [], story: [{ year: '2016.', text: 'Posadili smo 900 trsova graševine.' }, { year: '2019.', text: 'Prvo vino, taman za jednu svadbu.' }],
     sides: ['Ulaz između redova, traktor prolazi.', 'Najsunčaniji red, prvi dozrije.', 'Susjed ima voće, dogovorimo se oko prskanja.', 'Ovdje stoji klupa. Ostaje novom vlasniku.'],
   },
+  {
+    near: [16.3345, 46.2985], use: 'DVORIŠTE', min: 200, max: 6000, building: 'STAMBENA ZGRADA', kind: 'nekretnina', land: 'stan', owner: 'Tomislav Jurić',
+    title: 'Trosoban stan s balkonom', price: 139000,
+    quote: 'Balkon gleda na dvorište, pa ujutro čuješ samo ptice.',
+    description: 'Stan na drugom katu, dvije spavaće sobe i dnevni boravak s kuhinjom. Lift, podrumsko spremište.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [], property: { living_m2: 68, rooms: 3, floor: 2, floors: 4, baths: 1, year: 1986, condition: 'useljivo', energy: 'C', heating: 'toplana', parking: 1, papers: 'uporabna', extras: ['lift', 'balkon', 'spremiste'] }, unit: 'ulaz A, 2. kat, stan 7',
+  },
+  {
+    near: [16.3345, 46.2985], use: 'DVORIŠTE', min: 200, max: 6000, building: 'STAMBENA ZGRADA', kind: 'nekretnina', land: 'stan', owner: 'Lana Križan',
+    title: 'Garsonijera za prvi stan', price: 76000,
+    quote: 'Moj prvi stan. Nadam se da će biti i tvoj.',
+    description: 'Garsonijera u prizemlju, nova kuhinja i kupaonica 2023.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [], property: { living_m2: 31, rooms: 1, floor: 0, floors: 4, baths: 1, year: 1986, condition: 'useljivo', energy: 'C', heating: 'toplana', papers: 'uporabna', extras: ['klima'] }, unit: 'ulaz A, prizemlje, stan 1', sameAs: 'Trosoban stan s balkonom',
+  },
+  {
+    near: [16.3345, 46.2985], use: 'DVORIŠTE', min: 200, max: 6000, building: 'STAMBENA ZGRADA', kind: 'nekretnina', land: 'garaza', owner: 'Tomislav Jurić',
+    title: 'Garaža u nizu', price: 14500,
+    quote: 'Suha je, u njoj je dvadeset godina zimovao moj stari auto.',
+    description: 'Garaža u nizu iza zgrade, struja i metalna vrata.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [], property: { living_m2: 16, spot: 'garaza', floor: 0, height_m: 2.4, extras: ['struja'] }, unit: 'garaža 12', sameAs: 'Trosoban stan s balkonom',
+  },
+  {
+    near: [16.3375, 46.3055], use: 'DVORIŠTE', min: 100, max: 5000, building: 'POSLOVNA ZGRADA', kind: 'nekretnina', land: 'poslovni', owner: 'Goran Matić',
+    title: 'Poslovni prostor s izlogom', price: 118000,
+    quote: 'Trideset godina ovdje je bila naša papirnica.',
+    description: 'Prostor u prizemlju s dva izloga, skladištem i čajnom kuhinjom.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [], property: { living_m2: 84, use: 'trgovina', floor: 0, floors: 2, year: 1994, condition: 'useljivo', energy: 'D', heating: 'plin', parking: 2, papers: 'uporabna', extras: ['izlog', 'klima', 'spremiste'] }, unit: 'E-2, prizemlje',
+  },
+  {
+    near: [16.3265, 46.2935], use: 'DVORIŠTE', min: 800, max: 20000, building: 'INDUSTRIJSKA ZGRADA', kind: 'nekretnina', land: 'hala', owner: 'Zlatko Hudek',
+    title: 'Hala s utovarnom rampom', price: 320000,
+    quote: 'Kamion uđe, okrene se i izađe bez manevriranja.',
+    description: 'Proizvodna hala s uredom i sanitarnim čvorom, asfaltirano dvorište.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [], property: { living_m2: 640, height_m: 6.5, year: 2006, condition: 'useljivo', energy: 'D', heating: 'plin', parking: 12, papers: 'uporabna', extras: ['rampa', 'pristup', 'struja', 'voda', 'kanalizacija'] },
+  },
+  {
+    near: [16.3425, 46.2965], use: 'DVORIŠTE', min: 300, max: 1500, building: 'KUĆA', kind: 'nekretnina', land: 'vikendica', owner: 'Vesna Tomić',
+    title: 'Vikendica s voćkama', price: 59000,
+    quote: 'Petkom popodne zaboraviš da postoji ponedjeljak.',
+    description: 'Mala zidana vikendica s natkrivenom terasom i nekoliko voćaka.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [], property: { living_m2: 46, rooms: 2, baths: 1, year: 1991, condition: 'useljivo', energy: 'F', heating: 'drva', parking: 1, papers: 'legalizirano', extras: ['terasa', 'vrt', 'struja', 'voda'] },
+  },
+  {
+    near: [16.3300, 46.3035], use: 'DVORIŠTE', min: 300, max: 2500, building: 'KUĆA', kind: 'nekretnina', land: 'stara', owner: 'Dragutin Bregar',
+    title: 'Stara kuća za obnovu', price: 48000,
+    quote: 'Zidovi su debeli pola metra, a podrum je i ljeti hladan.',
+    description: 'Zidana kuća s početka prošlog stoljeća, krov treba zamijeniti. Struja i voda su na čestici.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [], property: { living_m2: 82, floors: 1, rooms: 3, year: 1908, condition: 'obnova', energy: 'izuzeto', papers: 'prije1968', extras: ['vrt', 'struja', 'voda', 'pristup'] },
+  },
+  {
+    near: [16.3395, 46.2935], use: 'DVORIŠTE', min: 1500, max: 12000, building: 'GOSPODARSKA ZGRADA', kind: 'nekretnina', land: 'imanje', owner: 'Barica Sokač',
+    title: 'Imanje sa štalom i štagljem', price: 185000,
+    quote: 'Kokoši su otišle s bakom, ali gnijezda su još tu.',
+    description: 'Kuća, štala, štagalj i dvorište s bunarom. Prostora ima i za konje.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [], property: { living_m2: 110, rooms: 4, baths: 1, year: 1964, condition: 'obnova', energy: 'G', heating: 'drva', papers: 'prije1968', extras: ['vrt', 'spremiste', 'struja', 'voda', 'pristup'] },
+  },
+  {
+    near: [16.3480, 46.2990], use: 'DVORIŠTE', min: 600, max: 4000, building: 'KUĆA', kind: 'nekretnina', land: 'turizam', owner: 'Snježana Lončar',
+    title: 'Pansion s osam soba', price: 410000,
+    quote: 'Gosti se vraćaju zbog doručka u vrtu.',
+    description: 'Uhodan mali pansion, sve sobe imaju svoju kupaonicu. Namještaj ostaje.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [], property: { living_m2: 290, units: 8, beds: 17, year: 2012, condition: 'useljivo', energy: 'B', parking: 9, papers: 'uporabna', extras: ['terasa', 'vrt', 'klima'] },
+  },
+  {
+    near: [16.3445, 46.3015], use: 'DVORIŠTE', min: 300, max: 3000, building: 'ZGRADA MJEŠOVITE UPORABE', kind: 'nekretnina', land: 'zgrada', owner: 'Krešimir Vlah',
+    title: 'Zgrada s četiri stana i lokalom', price: 560000,
+    quote: 'Prizemlje radi, a stanovi su puni već godinama.',
+    description: 'Zgrada u jednom vlasništvu: lokal u prizemlju i četiri stana na katovima.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [], property: { living_m2: 420, units: 5, floors: 3, year: 1972, condition: 'useljivo', energy: 'E', heating: 'plin', parking: 6, papers: 'uporabna', extras: ['izlog', 'spremiste'] },
+  },
 ];
+/** Isti id pri svakom izvozu, da se spremljeno stanje pregleda ne udvostruči. */
+const idOf = (title: string) => createHash('sha1').update(`zemljica-primjer:${title}`).digest('hex').replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, '$1-$2-5$3-8$4-$5');
 
 async function main() {
   mkdirSync(OUT, { recursive: true });
@@ -133,21 +211,23 @@ async function main() {
   );
 
   const listings = [];
-  const used = new Set<number>();
+  const used = new Set<number>(), placed = new Map<string, { id: number; broj: string }>();
   for (const ex of EXAMPLES) {
-    const p = await one<{ id: number; broj: string }>(
+    const p = (ex.sameAs && placed.get(ex.sameAs)) || await one<{ id: number; broj: string }>(
       `SELECT p.id, p.broj FROM parcel p
        WHERE p.geom && ${ENV} AND p.land_use->0->>'name' = $1 AND p.area_m2 BETWEEN $2 AND $3 AND NOT (p.id = ANY($6::bigint[]))
-         AND $4 = EXISTS (SELECT 1 FROM building b WHERE (b.use_name = 'KUĆA' OR NOT $4) AND b.geom && p.geom AND ST_Intersects(b.geom, p.geom) AND (NOT $4 OR ST_Intersects(ST_PointOnSurface(b.geom), p.geom)))
+         AND CASE WHEN $4::text IS NULL THEN NOT EXISTS (SELECT 1 FROM building b WHERE b.geom && p.geom AND ST_Intersects(b.geom, p.geom))
+             ELSE EXISTS (SELECT 1 FROM building b WHERE b.use_name = $4 AND b.geom && p.geom AND ST_Intersects(ST_PointOnSurface(b.geom), p.geom)) END
        ORDER BY p.geom <-> ST_SetSRID(ST_MakePoint($5, $7), 4326) LIMIT 1`,
-      [ex.use, ex.min, ex.max, !!ex.house, ex.near[0], [...used], ex.near[1]],
+      [ex.use, ex.min, ex.max, ex.building ?? (ex.house ? 'KUĆA' : null), ex.near[0], [...used], ex.near[1]],
     );
     if (!p) { console.log(`- nema čestice za "${ex.title}"`); continue; }
-    used.add(p.id);
+    used.add(p.id); placed.set(ex.title, p);
     listings.push({
-      id: randomUUID(), kind: ex.kind, title: ex.title, description: ex.description, price_eur: ex.price,
+      id: idOf(ex.title), kind: ex.kind, title: ex.title, description: ex.description, price_eur: ex.price,
       owner_name: ex.owner, owner_quote: ex.quote, notes: ex.notes, photo: ex.photo && existsSync(`${OUT}/${ex.photo}`) ? ex.photo : null, parcel_ids: [p.id],
       story: ex.story, day: ex.day ?? null, land_type: ex.land ?? (await one<{ t: string }>('SELECT land_type_for($1, $2) AS t', [ex.kind, ex.use]))!.t, sides: ex.sides ?? [],
+      property: ex.property ?? {}, unit_label: ex.unit ?? null,
     });
     console.log(`✓ ${ex.title}: k.č. ${p.broj} (${p.id})`);
   }

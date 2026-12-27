@@ -5,6 +5,7 @@ import { api, openProtected, type Ko, type Listing, type PublicParcel } from '..
 import { useSession } from '../lib/session';
 import { RequireLogin } from '../components/RequireLogin';
 import { TopBar } from '../components/TopBar';
+import { propertyLine } from '../lib/property';
 
 type Review = Listing & { owner: { display_name: string; email: string } };
 
@@ -32,6 +33,7 @@ function Queue() {
       {items?.map((l) => (
         <section key={l.id} className="card">
           <div className="row between"><h3>{l.title}</h3><span>{fmtEur(l.price_eur)}</span></div>
+          <span><strong>{t(`land.${l.land_type}`)}</strong>{l.unit_label && <> · {t('prop.unit')}: <strong>{l.unit_label}</strong></>}{propertyLine(l.property, t) && ` · ${propertyLine(l.property, t)}`}</span>
           <span>{t('admin.owner')}: <strong>{l.owner.display_name}</strong> · <span>{l.owner.email}</span></span>
           {l.parcels.map((p) => (
             <Link key={p.id} to={`/?cestica=${p.id}`}>k.č. {p.broj} · K.O. {p.ko_name} · {fmtArea(p.area_m2)}</Link>

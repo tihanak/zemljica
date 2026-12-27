@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { fmtArea, fmtDate, fmtEur, plural, useContactLabel, useT } from '../i18n';
 import { api, photoUrl, type Parcel } from '../lib/api';
-import { landStyle, perimeter, plan, sidesOf, walkMinutes } from '../lib/land';
+import { isLand, isUnit, landStyle, perimeter, plan, sidesOf, walkMinutes } from '../lib/land';
 import { useSession } from '../lib/session';
 import { ago, shareListing } from '../lib/share';
 import { Courts } from '../components/Courts';
@@ -13,6 +13,8 @@ import { ParcelShape } from '../components/ParcelShape';
 import { DayStrip, StoryTimeline } from '../components/Story';
 import { Walk } from '../components/Walk';
 import { ComparablePrices } from '../components/ComparablePrices';
+import { PropertyFacts } from '../components/PropertyFields';
+import { priceArea } from '../lib/property';
 import { titleCase, useFavorite } from './ParcelSheet';
 
 export type DetailStep = 'view' | 'walk' | 'write' | 'sent';
@@ -43,6 +45,8 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
   const brojevi = l.parcels.map((x) => x.broj).join(', ');
   const { rings } = plan(l.geometry);
   const m = rings.length ? perimeter(sidesOf(rings[0])) : 0, min = walkMinutes(m);
+  const unit = isUnit(l.land_type), land = isLand(l.land_type);
+  const per = land ? area : priceArea(l.land_type, l.property, area);
   const dropped = l.price_history.length > 1 && l.price_history[0].price_eur > l.price_eur;
 
   return (
@@ -55,28 +59,29 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
         </span>
       </div>
       <div className="ad">
-        {photos.length ? <Gallery urls={photos} alt={l.title} height={320} /> : <div className="ad-shape"><LandShape geometry={l.geometry} type={l.land_type} height={250} /></div>}
+        {photos.length ? <Gallery urls={photos} alt={l.title} height={320} /> : <div className="ad-shape"><LandShape geometry={(unit && l.building) || l.geometry} type={l.land_type} height={250} /></div>}
         <div className="ad-field">
           <div className="col">
             <h1>{l.owner_quote ? `„${l.owner_quote}”` : l.title}</h1>
             <p>{t('parcel.verified', { name: l.owner_name })}</p>
           </div>
         </div>
-        <button className="walk-btn" onClick={() => onStep('walk')}>
+        {!unit && <button className="walk-btn" onClick={() => onStep('walk')}>
           <span className="col row">
             <LandOutline geometry={l.geometry} size={64} />
             <span><b>{t('walk.title')}</b>{t(plural(min, 'walk.sub.one', 'walk.sub.few', 'walk.sub.many'), { m, n: min })}</span>
           </span>
-        </button>
+        </button>}
         <div className="ad-body col">
-          <section><Courts area={area} /></section>
+          {!land && <PropertyFacts type={l.land_type} property={l.property} />}
+          {!unit && <section><Courts area={area} /></section>}
           <section className="facts">
-            <p><b>{t(`land.${l.land_type}`)}</b>{t('parcel.kind')}</p>
+            <p><b>{t(`land.${l.land_type}`)}</b>{t(land ? 'parcel.kind' : 'parcel.kindRealty')}</p>
             <p><b>{brojevi}</b>{t('parcel.number', { ko: titleCase(p.ko_name) })}</p>
-            <p><b>{fmtEur(Math.max(1, Math.round(l.price_eur / area)))}</b>{t('parcel.perM2')}</p>
+            {per && <p><b>{fmtEur(Math.max(1, Math.round(l.price_eur / per)))}</b>{t(land || !l.property.living_m2 ? 'parcel.perM2' : 'parcel.perM2living')}</p>}
             <p><b>{p.buildings.length ? [...new Set(p.buildings.map(titleCase))].join(', ') : p.land_use.map((u) => titleCase(u.name)).join(', ') || '—'}</b>{p.buildings.length ? t('parcel.onIt') : t('parcel.cadastreUse')}</p>
           </section>
-          <ComparablePrices parcelId={p.id} />
+          <ComparablePrices parcelId={p.id} listingId={l.id} />
           {(l.owner_quote || l.description) && (
             <section>
               {l.owner_quote && <h2>{l.title}</h2>}
@@ -121,20 +126,21 @@ function Write({ parcel: p, onBack, onSent }: { parcel: Parcel; onBack: () => vo
   const nav = useNavigate();
   const { me } = useSession();
   const l = p.listing!;
+  const land = isLand(l.land_type);
   const [picked, setPicked] = useState<number[]>([]);
   const [own, setOwn] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
   // dok korisnik ne počne pisati sam, poruka se slaže iz odabranih pitanja
-  const msg = own ?? t('inquiry.greeting') + lower(picked.length ? picked.map((i) => t(QUICK[i])).join(' ') : t('inquiry.default'));
+  const msg = own ?? t('inquiry.greeting') + lower(picked.length ? picked.map((i) => t(QUICK[i])).join(' ') : t(land ? 'inquiry.default' : 'inquiry.defaultRealty'));
   const toggle = (i: number) => {
     if (own !== null) { setOwn(`${own.trimEnd()}\n${t(QUICK[i])}`); setPicked((x) => [...new Set([...x, i])]); return; }
     setPicked((x) => (x.includes(i) ? x.filter((y) => y !== i) : [...x, i]));
   };
 
   const send = async () => {
-    if (!me) { nav(`/profil?next=${encodeURIComponent(`/?cestica=${p.id}`)}`); return; }
+    if (!me) { nav(`/profil?next=${encodeURIComponent(`/?cestica=${p.id}&oglas=${l.id}`)}`); return; }
     setBusy(true); setError(null);
     try {
       const r = await api<{ conversationId: string }>(`/api/listings/${l.id}/inquiries`, { body: { body: msg.trim() } });

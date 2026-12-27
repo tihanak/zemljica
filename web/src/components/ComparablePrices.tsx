@@ -6,10 +6,10 @@ import { COMPARABLE, type Comparables } from '../lib/explore';
 const eurM2 = (v: number) => `${v.toLocaleString('hr-HR', { maximumFractionDigits: v < 10 ? 2 : 0 })} €/m²`;
 
 /** Usporedive cijene: barem tri druga oglasa u 10 km, iste namjene i slične površine. */
-export function ComparablePrices({ parcelId, compact = false, onOpen }: { parcelId: number; compact?: boolean; onOpen?: (parcelId: number) => void }) {
+export function ComparablePrices({ parcelId, listingId, compact = false, onOpen }: { parcelId: number; listingId?: string; compact?: boolean; onOpen?: (parcelId: number) => void }) {
   const t = useT();
   const [c, setC] = useState<Comparables | null>(null);
-  useEffect(() => { let live = true; api<Comparables>(`/api/parcels/${parcelId}/comparables`).then((x) => live && setC(x)).catch(() => {}); return () => { live = false; }; }, [parcelId]);
+  useEffect(() => { let live = true; api<Comparables>(`/api/parcels/${parcelId}/comparables${listingId ? `?oglas=${listingId}` : ''}`).then((x) => live && setC(x)).catch(() => {}); return () => { live = false; }; }, [parcelId, listingId]);
   if (!c) return null;
   if (!c.enough) return compact ? null : <section><h2>{t('compare.title')}</h2><p className="hint">{t('compare.few', { n: COMPARABLE.minCount, km: COMPARABLE.radiusM / 1000 })}</p></section>;
   const line = t('compare.median', { price: eurM2(c.median_eur_m2!), n: c.count, min: eurM2(c.min_eur_m2!), max: eurM2(c.max_eur_m2!) });

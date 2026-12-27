@@ -3,17 +3,21 @@ import { fmtArea, fmtEur, useT } from '../i18n';
 import { api } from '../lib/api';
 import { fmtDistance, RADIUS_STEPS, type RadiusItem, type RadiusResult } from '../lib/explore';
 import { landStyle, type LandType } from '../lib/land';
+import type { MessageKey } from '../i18n/hr';
 import { Icon } from './Icon';
+import { BackButton } from './BackBar';
 
 const PAGE = 30;
 
 /** Krug oko središta karte: pomakni kartu, promijeni polumjer, dodirni broj za popis. */
-export function RadiusBar({ center, radius, onRadius, onClose, onPick }: {
-  center: { lng: number; lat: number }; radius: number; onRadius: (r: number) => void; onClose: () => void; onPick: (parcelId: number) => void;
+/** `startOpen` odmah otvara popis (povratak iz oglasa odabranog na popisu). */
+export function RadiusBar({ center, radius, startOpen = false, onRadius, onClose, onPick }: {
+  startOpen?: boolean;
+  center: { lng: number; lat: number }; radius: number; onRadius: (r: number) => void; onClose: () => void; onPick: (parcelId: number, listingId: string) => void;
 }) {
   const t = useT();
   const [res, setRes] = useState<RadiusResult | null>(null);
-  const [list, setList] = useState(false);
+  const [list, setList] = useState(startOpen);
   useEffect(() => {
     let live = true;
     const id = setTimeout(() => {
@@ -35,12 +39,12 @@ export function RadiusBar({ center, radius, onRadius, onClose, onPick }: {
           aria-valuetext={fmtDistance(radius)} onChange={(e) => onRadius(RADIUS_STEPS[Number(e.target.value)])} />
         <span className="hint">{t('radius.hint')}</span>
       </div>
-      {list && res && <RadiusList center={center} radius={radius} first={res} onClose={() => setList(false)} onPick={(id) => { setList(false); onPick(id); }} />}
+      {list && res && <RadiusList center={center} radius={radius} first={res} onClose={() => setList(false)} onPick={(id, oglas) => { setList(false); onPick(id, oglas); }} />}
     </>
   );
 }
 
-function RadiusList({ center, radius, first, onClose, onPick }: { center: { lng: number; lat: number }; radius: number; first: RadiusResult; onClose: () => void; onPick: (parcelId: number) => void }) {
+function RadiusList({ center, radius, first, onClose, onPick }: { center: { lng: number; lat: number }; radius: number; first: RadiusResult; onClose: () => void; onPick: (parcelId: number, listingId: string) => void }) {
   const t = useT();
   const [items, setItems] = useState<RadiusItem[]>(first.items);
   const [busy, setBusy] = useState(false);
@@ -53,12 +57,13 @@ function RadiusList({ center, radius, first, onClose, onPick }: { center: { lng:
   };
   return (
     <section className="overlay sheet-panel" role="dialog" aria-modal="true" aria-label={t('radius.listTitle', { n: first.total, r: fmtDistance(radius) })}>
+      <BackButton onClick={onClose} label={t('back.map')} />
       <div className="row between"><h1>{t('radius.listTitle', { n: first.total, r: fmtDistance(radius) })}</h1>
         <button className="ib" aria-label={t('parcel.close')} onClick={onClose}><Icon name="close" /></button></div>
       <div className="bands">
         {items.map((x) => (
-            <button key={x.id} className="band" style={landStyle(x.land_type as LandType)} onClick={() => onPick(x.parcel_id)}>
-              <span className="grow"><b>{x.title}</b>{t('radius.item', { area: fmtArea(x.area_m2), d: fmtDistance(x.dist_m) })}</span>
+            <button key={x.id} className="band" style={landStyle(x.land_type as LandType)} onClick={() => onPick(x.parcel_id, x.id)}>
+              <span className="grow"><b>{x.title}</b>{t('radius.item', { area: x.area_m2 != null ? fmtArea(x.area_m2) : t(`land.${x.land_type}` as MessageKey), d: fmtDistance(x.dist_m) })}</span>
               <b>{fmtEur(x.price_eur)}</b>
             </button>
         ))}

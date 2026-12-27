@@ -12,6 +12,9 @@ import { planImage, toMetres } from '../lib/explore';
 import { DEMO } from '../lib/api';
 import { dateOfDay, dayOfYear, sunDay } from '../lib/sun';
 import { Icon } from './Icon';
+import { propertyLine, type Property } from '../lib/property';
+import { REALTY_TYPES } from '../lib/land';
+import type { MessageKey } from '../i18n/hr';
 
 export interface Terrain { slope_pct: number; aspect_deg: number | null; elev_min: number; elev_max: number }
 export interface NearbyItem { kind: string; name: string | null; distance_m: number }
@@ -19,7 +22,7 @@ export interface PlanLayer { county: string; id: string; title: string; wms: str
 export interface FoundParcel {
   id: number; broj: string; area_m2: number; ko_name: string; use: string | null; land_type: string; lng: number; lat: number;
   slope_pct: number | null; aspect_deg: number | null; distance_m: number | null; minutes?: number | null; score?: number;
-  listing: { id: string; title: string; price_eur: number } | null;
+  listing: { id: string; title: string; price_eur: number; property?: Property } | null;
 }
 
 const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -158,14 +161,14 @@ export function SimilarShapes({ parcel: p, onClose, onOpen }: { parcel: Parcel; 
   );
 }
 
-export function FoundList({ items, onOpen }: { items: FoundParcel[]; onOpen: (id: number) => void }) {
+export function FoundList({ items, onOpen }: { items: FoundParcel[]; onOpen: (id: number, listingId?: string) => void }) {
   const t = useT();
   return (
     <div className="lines found">
       {items.map((x) => (
-        <button key={x.id} className="row between" onClick={() => onOpen(x.id)}>
+        <button key={x.id} className="row between" onClick={() => onOpen(x.id, x.listing?.id)}>
           <span className="grow"><b>{x.listing ? x.listing.title : `k.č. ${x.broj}`}</b>
-            <small>{[fmtArea(x.area_m2), x.use && x.use.charAt(0) + x.use.slice(1).toLowerCase(), `K.O. ${x.ko_name.charAt(0)}${x.ko_name.slice(1).toLowerCase()}`,
+            <small>{[propertyLine(x.listing?.property, t) || fmtArea(x.area_m2), (REALTY_TYPES as string[]).includes(x.land_type) && x.listing ? t(`land.${x.land_type}` as MessageKey) : x.use && x.use.charAt(0) + x.use.slice(1).toLowerCase(), `K.O. ${x.ko_name.charAt(0)}${x.ko_name.slice(1).toLowerCase()}`,
               x.slope_pct != null && t('terrain.slopeShort', { n: x.slope_pct.toLocaleString('hr-HR') }), x.minutes != null && t('find.minutes', { n: x.minutes }),
               x.distance_m != null && km(x.distance_m)].filter(Boolean).join(' · ')}</small></span>
           {x.score != null ? <b>{x.score} %</b> : x.listing ? <b>{x.listing.price_eur.toLocaleString('hr-HR')} €</b> : null}

@@ -33,7 +33,11 @@ const MATCH_SQL = `
   AND (r.ko_id IS NULL OR p.ko_id = r.ko_id)
   AND (r.min_area_m2 IS NULL OR p.area_m2 >= r.min_area_m2)
   AND (r.max_area_m2 IS NULL OR p.area_m2 <= r.max_area_m2)
-  AND (r.land_type IS NULL OR land_group(r.land_type) = land_group(land_type_for('zemljiste', p.land_use->0->>'name')))`;
+  AND (r.land_type IS NULL OR land_matches(r.land_type, land_type_for('zemljiste', p.land_use->0->>'name')))`;
+/** Isto za javni oglas (l): vrsta je ona iz oglasa, a stan se mjeri svojom površinom, ne česticom. */
+const LISTING_MATCH_SQL = MATCH_SQL.replace('NOT r.paused', 'true')
+  .replaceAll('p.area_m2', 'listing_area(l.land_type, l.property, p.area_m2)')
+  .replace("land_type_for('zemljiste', p.land_use->0->>'name')", 'l.land_type');
 /** Ista provjera uz najnižu cijenu vlasnika (privatno: kupac je nikad ne vidi, samo odluči hoće li se čestica pokazati). */
 const PRICE_SQL = `(r.budget_eur IS NULL OR ol.min_price_eur IS NULL OR ol.min_price_eur <= r.budget_eur)`;
 
@@ -194,7 +198,7 @@ export async function marketRoutes(app: FastifyInstance) {
       `SELECT DISTINCT ON (l.id) l.id, l.title, l.price_eur, l.land_type, p.id AS parcel_id, p.broj, k.name AS ko_name
        FROM buyer_request r, live_listing l JOIN listing_parcel lp ON lp.listing_id = l.id JOIN parcel p ON p.id = lp.parcel_id JOIN cadastral_municipality k ON k.id = p.ko_id
        WHERE r.id = $1 AND l.owner_id <> r.user_id AND (r.budget_eur IS NULL OR l.price_eur <= r.budget_eur)
-         AND ${MATCH_SQL.replace('NOT r.paused', 'true')} LIMIT 100`, [id]);
+         AND ${LISTING_MATCH_SQL} LIMIT 100`, [id]);
     const marks = await q(
       `SELECT ol.id AS land_id, p.id AS parcel_id, p.broj, p.area_m2, k.name AS ko_name, u.display_name AS owner_name, ol.exchange
        FROM buyer_request r, owner_land ol JOIN parcel p ON p.id = ol.parcel_id JOIN cadastral_municipality k ON k.id = p.ko_id JOIN app_user u ON u.id = ol.user_id

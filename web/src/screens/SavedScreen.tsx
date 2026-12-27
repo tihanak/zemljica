@@ -101,7 +101,7 @@ function Saved() {
         {notes.length === 0 && <p className="muted">{t('saved.notificationsEmpty')}</p>}
         <div className="lines">
           {notes.slice(0, 12).map((n) => (
-            <Link key={n.id} to={n.parcel_id ? `/?cestica=${n.parcel_id}` : '/'} className={n.read_at ? '' : 'unread'}>
+            <Link key={n.id} to={n.parcel_id ? `/?cestica=${n.parcel_id}${n.listing_id ? `&oglas=${n.listing_id}` : ''}` : '/'} className={n.read_at ? '' : 'unread'}>
               <Icon name={ICON[n.kind] ?? 'bell'} />
               <span className="grow">{n.title}<small>{ago(n.created_at, t)}</small></span>
             </Link>
