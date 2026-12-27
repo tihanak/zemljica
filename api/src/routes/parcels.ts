@@ -1,3 +1,4 @@
+import { assertTradable, publicStatus } from '../lib/publicAssets.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { q, one } from '../db.js';
@@ -43,8 +44,17 @@ async function parcelDetails(id: number, userId?: string) {
   const l = await one(LISTING_FOR_PARCEL, [id]);
   const interest = await one<{ n: number; mine: boolean }>(
     `SELECT count(*)::int AS n, coalesce(bool_or(user_id = $2), false) AS mine FROM parcel_interest WHERE parcel_id = $1`, [id, userId ?? null]);
+  // vlasnici koji su javno otvoreni za prodaju (bez oglasa) i moja vlastita oznaka
+  const sellers = l ? [] : await q<{ id: string; name: string; exchange: boolean }>(
+    `SELECT ol.id, u.display_name AS name, ol.exchange FROM owner_land ol JOIN app_user u ON u.id = ol.user_id
+     WHERE ol.parcel_id = $1 AND ol.mode = 'public' AND ol.user_id IS DISTINCT FROM $2 ORDER BY ol.created_at`, [id, userId ?? null]);
+  const mine = userId ? await one<{ mode: string; min_price_eur: number | null; exchange: boolean }>(
+    'SELECT mode, min_price_eur, exchange FROM owner_land WHERE parcel_id = $1 AND user_id = $2', [id, userId]) : undefined;
   return {
     ...p,
+    open_to_sell: sellers.map((s) => ({ ...s, name: publicName(s.name) })),
+    my_land: mine ?? null,
+    public_asset: await publicStatus(id),
     interest_count: interest?.n ?? 0,
     i_am_interested: interest?.mine ?? false,
     buildings: p.buildings ?? [],
@@ -78,6 +88,7 @@ export async function parcelRoutes(app: FastifyInstance) {
   app.put('/api/parcels/:id/interest', { preHandler: requireUser }, async (req) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     if (!(await one('SELECT 1 FROM parcel WHERE id = $1', [id]))) throw notFound('Čestica nije pronađena');
+    await assertTradable([id]);
     await q('INSERT INTO parcel_interest (parcel_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, req.user.id]);
     return parcelDetails(id, req.user.id);
   });
@@ -166,7 +177,7 @@ export async function parcelRoutes(app: FastifyInstance) {
          FROM parcel p, env, env4326 WHERE p.geom && env4326.e
        ),
        buildings AS (
-         SELECT b.id, ST_AsMVTGeom(ST_Transform(b.geom, 3857), env.e3857, 4096, 64, true) AS geom
+         SELECT b.id, b.use_name AS use, ST_AsMVTGeom(ST_Transform(b.geom, 3857), env.e3857, 4096, 64, true) AS geom
          FROM building b, env, env4326 WHERE $1 >= 16 AND b.geom && env4326.e
        )
        SELECT (SELECT coalesce(ST_AsMVT(parcels.*, 'parcels', 4096, 'geom'), '') FROM parcels WHERE geom IS NOT NULL)

@@ -8,7 +8,11 @@
     "build": "tsc -b && vite build",
     "build:demo": "tsc -b && VITE_DEMO=1 vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "reader": "node scripts/copy-reader.mjs",
+    "predev": "npm run reader",
+    "prebuild": "npm run reader",
+    "prebuild:demo": "npm run reader"
   },
   "devDependencies": {
     "@types/geojson": "^7946.0.16",
@@ -20,9 +24,12 @@
     "vite-plugin-pwa": "^2.0.0"
   },
   "dependencies": {
+    "@tesseract.js-data/hrv": "1.0.0",
     "maplibre-gl": "^6.22.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7"
+    "react-router-dom": "^7.18.7",
+    "tesseract.js": "7.0.0",
+    "tesseract.js-core": "7.0.0"
   }
 }

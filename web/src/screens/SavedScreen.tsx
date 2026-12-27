@@ -1,3 +1,4 @@
+import { localSaved } from '../lib/localSaved';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { fmtArea, fmtEur, useT } from '../i18n';
@@ -11,6 +12,8 @@ import { TopBar } from '../components/TopBar';
 import { Icon } from '../components/Icon';
 import { LandMarks } from '../components/LandShape';
 import { titleCase } from './ParcelSheet';
+import { downloadGeoJSON } from '../lib/explore';
+import { toast } from '../lib/toast';
 
 const ICON: Record<string, string> = { price_drop: 'bookmark', listed: 'bell', new_listing: 'bell', search: 'search', search_match: 'search', sold: 'check', approved: 'shield', review: 'shield' };
 
@@ -78,7 +81,12 @@ function Saved() {
         <h1 className="page-title">{items?.length ? t('saved.which') : t('nav.saved')}</h1>
         {items === null && <p>{t('common.loading')}</p>}
         {items?.length === 0 && <p>{t('saved.empty')}</p>}
-        {!!items?.length && <><p>{t('saved.whichText')}</p><SameScale items={items} /></>}
+        {!!items?.length && <><p>{t('saved.whichText')}</p><SameScale items={items} />
+          <button className="btn alt" onClick={async () => {
+            try { downloadGeoJSON(await api('/api/parcels/export', { body: { ids: items.map((f) => f.id) } })); } catch { toast(t('common.error')); }
+          }}><Icon name="download" size={20} />{t('export.geojson')}</button>
+          <span className="hint">{t('export.hint')}</span></>}
+        <Link className="btn alt" to="/moja-karta"><Icon name="map" size={20} />{t('leads.title')}</Link>
       </div>
       <div className="bands">
         {items?.map((f) => (
@@ -117,6 +125,27 @@ function Saved() {
   );
 }
 
+/** Prije prijave: čestice spremljene u ovom pregledniku; nakon prijave prelaze na račun. */
+function GuestSaved() {
+  const t = useT();
+  const { me, loading } = useSession();
+  const ids = localSaved();
+  if (me || loading || !ids.length) return null;
+  return (
+    <div className="page-inner">
+      <h1 className="page-title">{t('nav.saved')}</h1>
+      <p>{t('saved.local', { n: ids.length })}</p>
+      <div className="lines">
+        {ids.map((id) => <Link key={id} to={`/?cestica=${id}`}><Icon name="bookmark" /><span className="grow">{t('saved.localItem')}</span></Link>)}
+      </div>
+      <Link className="btn" to="/profil?next=/spremljeno">{t('saved.signIn')}</Link>
+    </div>
+  );
+}
+
 export function SavedScreen() {
+  const { me, loading } = useSession();
+  // gost sa spremljenim česticama vidi ih ovdje; inače prijava
+  if (!me && !loading && localSaved().length) return <div className="page"><TopBar /><GuestSaved /></div>;
   return <div className="page"><TopBar /><RequireLogin><Saved /></RequireLogin></div>;
 }

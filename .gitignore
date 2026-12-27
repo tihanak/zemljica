@@ -8,3 +8,4 @@ api/.cache/
 *.tsbuildinfo
 web/dist-demo/
 web/public/demo/
+web/public/reader/

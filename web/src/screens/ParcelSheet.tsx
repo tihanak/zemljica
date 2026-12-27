@@ -1,23 +1,29 @@
+import { localSaved, toggleLocal } from '../lib/localSaved';
+import { createPortal } from 'react-dom';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { fmtArea, fmtEur, useT } from '../i18n';
+import { fmtArea, fmtDate, fmtEur, useT } from '../i18n';
 import { api, type Listing, type Parcel } from '../lib/api';
 import { landStyle, landTypeFor, LAND_TYPES, type LandType } from '../lib/land';
 import { useSession } from '../lib/session';
 import { Icon } from '../components/Icon';
+import { AerialCompare } from '../components/AerialCompare';
+import { ComparablePrices } from '../components/ComparablePrices';
+import { Neighbours } from '../components/Neighbours';
+import { ContactSeller, LandPanel } from '../components/LandPanel';
+import { PlanMap, SimilarShapes, Surroundings, TerrainSun, ThreeD, FieldMeasure } from '../components/ParcelInsights';
 
 export const titleCase = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 
 export function useFavorite(parcelId: number) {
   const { me } = useSession();
-  const nav = useNavigate();
   const [saved, setSaved] = useState(false);
   useEffect(() => {
-    if (!me) { setSaved(false); return; }
+    if (!me) { setSaved(localSaved().includes(parcelId)); return; }
     api<{ id: number }[]>('/api/favorites').then((f) => setSaved(f.some((x) => x.id === parcelId))).catch(() => {});
   }, [me, parcelId]);
   const toggle = async () => {
-    if (!me) { nav('/profil?next=/'); return; }
+    if (!me) { setSaved(toggleLocal(parcelId)); return; }
     await api(`/api/favorites/${parcelId}`, { method: saved ? 'DELETE' : 'PUT' });
     setSaved(!saved);
   };
@@ -45,6 +51,39 @@ function FollowButton({ parcelId }: { parcelId: number }) {
   return <button className={'ib' + (saved ? ' on' : '')} aria-label={label} title={label} aria-pressed={saved} onClick={toggle}><Icon name="bookmark" /></button>;
 }
 
+type Tool = 'aerial' | 'time' | 'neighbours' | 'terrain' | 'nearby' | 'plan' | 'similar' | 'threeD' | 'field';
+/** Alati čestice (prema Ivanovoj Zemljici): plan i snimka, kroz vrijeme, odabir susjednih. */
+function ParcelTools({ parcel: p, onOpen }: { parcel: Parcel; onOpen?: (id: number) => void }) {
+  const t = useT();
+  const [tool, setTool] = useState<Tool | null>(null);
+  if (p.offline) return null;
+  const geometry = p.listing?.geometry ?? p.geometry;
+  const title = `k.č. ${p.listing?.parcels.map((x) => x.broj).join(', ') ?? p.broj}, K.O. ${titleCase(p.ko_name)}`;
+  return (
+    <>
+      <div className="chips" role="group" aria-label={t('tools.title')}>
+        <button onClick={() => setTool('aerial')}><Icon name="aerial" size={18} />{t('tools.aerial')}</button>
+        <button onClick={() => setTool('time')}><Icon name="time" size={18} />{t('tools.time')}</button>
+        <button onClick={() => setTool('neighbours')}><Icon name="neighbours" size={18} />{t('tools.neighbours')}</button>
+        <button onClick={() => setTool('terrain')}><Icon name="sun" size={18} />{t('tools.terrain')}</button>
+        <button onClick={() => setTool('nearby')}><Icon name="gps" size={18} />{t('tools.nearby')}</button>
+        <button onClick={() => setTool('plan')}><Icon name="layers" size={18} />{t('tools.plan')}</button>
+        <button onClick={() => setTool('similar')}><Icon name="area" size={18} />{t('tools.similar')}</button>
+        <button onClick={() => setTool('field')}><Icon name="radius" size={18} />{t('tools.field')}</button>
+        <button onClick={() => setTool('threeD')}><Icon name="layers" size={18} />{t('tools.threeD')}</button>
+      </div>
+      {(tool === 'aerial' || tool === 'time') && createPortal(<AerialCompare geometry={geometry as any} title={title} mode={tool} onClose={() => setTool(null)} />, document.body)}
+      {tool === 'neighbours' && createPortal(<Neighbours parcel={p} onClose={() => setTool(null)} />, document.body)}
+      {tool === 'terrain' && createPortal(<TerrainSun parcel={p} onClose={() => setTool(null)} />, document.body)}
+      {tool === 'nearby' && createPortal(<Surroundings parcel={p} onClose={() => setTool(null)} />, document.body)}
+      {tool === 'plan' && createPortal(<PlanMap parcel={p} geometry={geometry as any} onClose={() => setTool(null)} />, document.body)}
+      {tool === 'field' && createPortal(<FieldMeasure parcel={p} geometry={geometry as any} onClose={() => setTool(null)} />, document.body)}
+      {tool === 'threeD' && createPortal(<ThreeD parcel={p} geometry={geometry as any} onClose={() => setTool(null)} />, document.body)}
+      {tool === 'similar' && createPortal(<SimilarShapes parcel={p} onClose={() => setTool(null)} onOpen={(id) => { setTool(null); onOpen?.(id); }} />, document.body)}
+    </>
+  );
+}
+
 /** Dodirnuta čestica: na prodaju (u boji zemlje) ili ne (bijelo). */
 export function ParcelSheet({ parcel: p, onClose, onOpen, onSell, onChange }: {
   parcel: Parcel; onClose: () => void; onOpen: (step: 'view' | 'walk') => void; onSell: () => void; onChange: (p: Parcel) => void;
@@ -53,7 +92,10 @@ export function ParcelSheet({ parcel: p, onClose, onOpen, onSell, onChange }: {
   const nav = useNavigate();
   const { me } = useSession();
   const [busy, setBusy] = useState(false);
+  const [land, setLand] = useState(false);
+  const [contact, setContact] = useState<{ id: string; name: string; exchange: boolean } | null>(null);
   const l = p.listing;
+  const openOther = (id: number) => { api<Parcel>(`/api/parcels/${id}`).then(onChange).catch(() => {}); };
 
   if (l) {
     const first = l.owner_name.split(' ')[0];
@@ -68,6 +110,7 @@ export function ParcelSheet({ parcel: p, onClose, onOpen, onSell, onChange }: {
           <button className="btn" onClick={() => onOpen('walk')}>{t('walk.title')}</button>
           <button className="btn alt" onClick={() => onOpen('view')}>{t('parcel.full')}</button>
         </div>
+        <ParcelTools parcel={p} onOpen={openOther} />
       </Sheet>
     );
   }
@@ -78,20 +121,41 @@ export function ParcelSheet({ parcel: p, onClose, onOpen, onSell, onChange }: {
     try { onChange(await api<Parcel>(`/api/parcels/${p.id}/interest`, { method: p.i_am_interested ? 'DELETE' : 'PUT' })); } finally { setBusy(false); }
   };
   const facts = [p.land_use[0] && titleCase(p.land_use[0].name), p.buildings[0] && titleCase(p.buildings[0]), `K.O. ${titleCase(p.ko_name)}`].filter(Boolean).join(', ');
+  const sellers = p.open_to_sell ?? [];
+  const reload = async () => { try { onChange(await api<Parcel>(`/api/parcels/${p.id}`)); } catch { /* ostaje staro */ } };
   return (
     <Sheet label={t('parcel.lineOwn', { broj: p.broj, area: fmtArea(p.area_m2) })} onClose={onClose} extra={!p.offline && <FollowButton parcelId={p.id} />}>
-      <h1>{t('map.notForSale')}</h1>
+      <h1>{sellers.length ? t('land.openTitle') : t('map.notForSale')}</h1>
       <p className="line">{t('parcel.lineOwn', { broj: p.broj, area: fmtArea(p.area_m2) })}<br />{facts}</p>
-      {p.offline ? <p className="hint">{t('parcel.offline')}</p> : (
+      {p.offline ? <p className="hint">{t('parcel.offline')}</p> : p.public_asset && p.public_asset.status !== 'unverified' ? (
         <>
+          <div className="chat-note public-note"><b><Icon name="shield" size={18} />{t('public.title')}</b>
+            {t(p.public_asset.status === 'public' ? 'public.operator' : p.public_asset.partial ? 'public.recordPartial' : 'public.record')}
+            {p.public_asset.as_of && <small>{t('public.asOf', { date: fmtDate(p.public_asset.as_of) })}</small>}
+          </div>
+          <ParcelTools parcel={p} onOpen={openOther} />
+        </>
+      ) : (
+        <>
+          {sellers.map((x) => (
+            <div key={x.id} className="row between seller">
+              <span>{t('land.openBy', { name: x.name })}{x.exchange && <small>{t('land.exchangeToo')}</small>}</span>
+              <button className="btn" onClick={() => setContact(x)}>{t('parcel.contact', { name: x.name.split(' ')[0] })}</button>
+            </div>
+          ))}
           <div className="row pair">
             <button className="btn" onClick={onSell}>{t('parcel.ownerCta')}</button>
             <button className="btn alt" onClick={interest} disabled={busy} aria-pressed={p.i_am_interested}>{p.i_am_interested ? t('parcel.interested') : t('parcel.interest')}</button>
           </div>
           <p className="hint">{p.interest_count > 0 && <b>{t('parcel.interestCount', { n: p.interest_count })}. </b>}{t('parcel.interestHint')}</p>
+          <button className="link" onClick={() => (me ? setLand(true) : nav('/profil?next=/'))}>{p.my_land ? t('land.mine', { mode: t(`land.mode.${p.my_land.mode}`).toLowerCase() }) : t('land.noListing')}</button>
+          <ComparablePrices parcelId={p.id} compact />
+          <ParcelTools parcel={p} onOpen={openOther} />
         </>
       )}
       <a className="hint" href="https://oss.uredjenazemlja.hr/" target="_blank" rel="noreferrer">{t('parcel.official')}</a>
+      {land && createPortal(<LandPanel parcel={p} onClose={() => setLand(false)} onChange={reload} />, document.body)}
+      {contact && createPortal(<ContactSeller seller={contact} parcel={p} onClose={() => setContact(null)} />, document.body)}
     </Sheet>
   );
 }

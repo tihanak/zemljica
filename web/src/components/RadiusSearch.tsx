@@ -1,0 +1,69 @@
+import { useEffect, useState } from 'react';
+import { fmtArea, fmtEur, useT } from '../i18n';
+import { api } from '../lib/api';
+import { fmtDistance, RADIUS_STEPS, type RadiusItem, type RadiusResult } from '../lib/explore';
+import { landStyle, type LandType } from '../lib/land';
+import { Icon } from './Icon';
+
+const PAGE = 30;
+
+/** Krug oko središta karte: pomakni kartu, promijeni polumjer, dodirni broj za popis. */
+export function RadiusBar({ center, radius, onRadius, onClose, onPick }: {
+  center: { lng: number; lat: number }; radius: number; onRadius: (r: number) => void; onClose: () => void; onPick: (parcelId: number) => void;
+}) {
+  const t = useT();
+  const [res, setRes] = useState<RadiusResult | null>(null);
+  const [list, setList] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const id = setTimeout(() => {
+      api<RadiusResult>(`/api/listings/radius?lng=${center.lng.toFixed(6)}&lat=${center.lat.toFixed(6)}&r=${radius}&limit=${PAGE}`).then((r) => live && setRes(r)).catch(() => live && setRes(null));
+    }, 180);
+    return () => { live = false; clearTimeout(id); };
+  }, [center.lng, center.lat, radius]);
+  const step = Math.max(0, RADIUS_STEPS.indexOf(radius));
+  return (
+    <>
+      <div className="radius-bar" role="group" aria-label={t('radius.title')}>
+        <div className="row between">
+          <button className="radius-count" onClick={() => setList(true)} disabled={!res?.total}>
+            <b>{res ? res.total : '…'}</b> {t('radius.inCircle', { r: fmtDistance(radius) })}
+          </button>
+          <button className="ib" aria-label={t('radius.close')} onClick={onClose}><Icon name="close" size={20} /></button>
+        </div>
+        <input type="range" min={0} max={RADIUS_STEPS.length - 1} step={1} value={step} aria-label={t('radius.size')}
+          aria-valuetext={fmtDistance(radius)} onChange={(e) => onRadius(RADIUS_STEPS[Number(e.target.value)])} />
+        <span className="hint">{t('radius.hint')}</span>
+      </div>
+      {list && res && <RadiusList center={center} radius={radius} first={res} onClose={() => setList(false)} onPick={(id) => { setList(false); onPick(id); }} />}
+    </>
+  );
+}
+
+function RadiusList({ center, radius, first, onClose, onPick }: { center: { lng: number; lat: number }; radius: number; first: RadiusResult; onClose: () => void; onPick: (parcelId: number) => void }) {
+  const t = useT();
+  const [items, setItems] = useState<RadiusItem[]>(first.items);
+  const [busy, setBusy] = useState(false);
+  const more = async () => {
+    setBusy(true);
+    try {
+      const r = await api<RadiusResult>(`/api/listings/radius?lng=${center.lng.toFixed(6)}&lat=${center.lat.toFixed(6)}&r=${radius}&limit=${PAGE}&offset=${items.length}`);
+      setItems((x) => [...x, ...r.items]);
+    } finally { setBusy(false); }
+  };
+  return (
+    <section className="overlay sheet-panel" role="dialog" aria-modal="true" aria-label={t('radius.listTitle', { n: first.total, r: fmtDistance(radius) })}>
+      <div className="row between"><h1>{t('radius.listTitle', { n: first.total, r: fmtDistance(radius) })}</h1>
+        <button className="ib" aria-label={t('parcel.close')} onClick={onClose}><Icon name="close" /></button></div>
+      <div className="bands">
+        {items.map((x) => (
+            <button key={x.id} className="band" style={landStyle(x.land_type as LandType)} onClick={() => onPick(x.parcel_id)}>
+              <span className="grow"><b>{x.title}</b>{t('radius.item', { area: fmtArea(x.area_m2), d: fmtDistance(x.dist_m) })}</span>
+              <b>{fmtEur(x.price_eur)}</b>
+            </button>
+        ))}
+      </div>
+      {items.length < first.total && <button className="btn alt btn-block" onClick={more} disabled={busy}>{t('radius.more')}</button>}
+    </section>
+  );
+}

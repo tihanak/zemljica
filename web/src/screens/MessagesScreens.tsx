@@ -7,6 +7,7 @@ import { useSession } from '../lib/session';
 import { RequireLogin } from '../components/RequireLogin';
 import { TopBar } from '../components/TopBar';
 import { Icon } from '../components/Icon';
+import { ConversationMenu, Offers } from '../components/Offers';
 
 const when = (d: string) => new Intl.DateTimeFormat('hr-HR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
 
@@ -26,7 +27,7 @@ function List() {
             <span className="grow">
               <b>{c.other_name}{c.unread > 0 && <em aria-label={`${c.unread} nepročitano`}>{c.unread}</em>}</b>
               <span className="ellipsis">{c.last_body}</span>
-              <small>{c.listing_title}, {fmtEur(c.price_eur)}</small>
+              <small>{c.private && <><Icon name="shield" size={14} /> {t('chat.private')}, </>}{c.listing_title}{c.price_eur != null && `, ${fmtEur(c.price_eur)}`}{c.ended_at && `, ${t('chat.endedShort')}`}</small>
               {c.reply_due && <small><Icon name="clock" size={15} /> {Date.parse(c.reply_due) < Date.now() ? t('messages.replyLate') : t('messages.replyDue', { time: when(c.reply_due) })}</small>}
             </span>
             <small>{when(c.last_at)}</small>
@@ -49,6 +50,7 @@ function Thread() {
   const [conv, setConv] = useState<Conversation | null>(null);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [menu, setMenu] = useState(false);
   const end = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -74,9 +76,10 @@ function Thread() {
         {conv && (
           <div className="t">
             <h1>{conv.other_name}</h1>
-            <span>{conv.i_am_owner ? t('messages.buyer') : t('messages.owner')}, {conv.listing_title}, {fmtEur(conv.price_eur)}</span>
+            <span>{conv.private && `${t('chat.private')}, `}{conv.i_am_owner ? t('messages.buyer') : t('messages.owner')}, {conv.listing_title}{conv.price_eur != null && `, ${fmtEur(conv.price_eur)}`}</span>
           </div>
         )}
+        {conv && <button className="sq" aria-label={t('chat.menu')} onClick={() => setMenu(true)} style={{ marginLeft: 'auto' }}><Icon name="more" /></button>}
       </div>
       <div className="thread">
         {error && <div className="error">{error}</div>}
@@ -88,7 +91,11 @@ function Thread() {
         ))}
         <div ref={end} />
       </div>
-      <form className="composer" onSubmit={send}>
+      {conv && <Offers conv={conv} onChanged={load} />}
+      {conv?.ended_at && <p className="chat-note" role="status">{t('chat.endedText')}</p>}
+      {conv?.blocked && <p className="chat-note" role="status">{t('chat.blockedText')}</p>}
+      {menu && conv && <ConversationMenu conv={conv} onClose={() => setMenu(false)} onChanged={load} />}
+      <form className="composer" onSubmit={send} hidden={!!conv?.ended_at || !!conv?.blocked}>
         <label htmlFor="reply" className="sr-only">{t('messages.placeholder')}</label>
         <textarea id="reply" rows={1} placeholder={t('messages.placeholder')} value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} />
         <button className="btn">{t('messages.send')}</button>

@@ -5,11 +5,12 @@
  *
  *   npm run export:demo -w api
  */
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pool, q, one } from '../db.js';
+import { DIMS_SQL, ensureCoast } from '../routes/insight.js';
 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../web/public/demo');
 const BBOX = [16.318, 46.283, 16.352, 46.315]; // Varaždin: centar, Banfica, južni rub prema Jalkovcu i Biškupcu
@@ -101,12 +102,24 @@ const EXAMPLES: {
 
 async function main() {
   mkdirSync(OUT, { recursive: true });
+  await ensureCoast();
 
   const parcels = await q<{ f: any }>(
     `SELECT json_build_object('type','Feature','id',p.id,'geometry',ST_AsGeoJSON(p.geom, 6)::json,
        'properties', json_build_object('id',p.id,'broj',p.broj,'ko',p.ko_id,'a',round(p.area_m2),'use',coalesce(p.land_use->0->>'name',''),
-       'lu', (SELECT coalesce(json_agg(json_build_array(x->>'name', round((x->>'area_m2')::numeric))), '[]') FROM jsonb_array_elements(p.land_use) x))) f
-     FROM parcel p WHERE p.geom && ${ENV}`,
+       'lu', (SELECT coalesce(json_agg(json_build_array(x->>'name', round((x->>'area_m2')::numeric))), '[]') FROM jsonb_array_elements(p.land_use) x),
+       -- nagib, strana i visina (faza 4), ako su izračunati (npm run import:terrain)
+       'sl', t.slope_pct, 'asp', t.aspect_deg, 'h', CASE WHEN t.parcel_id IS NULL THEN NULL ELSE json_build_array(t.elev_min, t.elev_max) END,
+       -- Ivanovi filtri: širina, duljina i smjer dulje osi okvira, udaljenost do puta (m) i mora (km)
+       'w', round(d.w::numeric, 1), 'l', round(d.l::numeric, 1), 'ax', d.axis, 'rd', rd.m, 'sea', sea.km)) f
+     FROM parcel p LEFT JOIN parcel_terrain t ON t.parcel_id = p.id
+     CROSS JOIN LATERAL ${DIMS_SQL('p.geom')} d
+     LEFT JOIN LATERAL (SELECT round(ST_Distance(ST_Transform(r.geom, 3765), ST_Transform(p.geom, 3765)))::int AS m FROM parcel r
+        WHERE r.id <> p.id AND coalesce(r.land_use->0->>'name', '') ~ '(PUT|CESTA|ULICA|AUTOCESTA|TRG)' AND r.geom && ST_Expand(p.geom, 0.007)
+        ORDER BY r.geom <-> p.geom LIMIT 1) rd ON true
+     LEFT JOIN LATERAL (SELECT round((ST_Distance(c.geom::geography, ST_PointOnSurface(p.geom)::geography) / 1000)::numeric)::int AS km FROM coastline c
+        ORDER BY c.geom <-> p.geom LIMIT 1) sea ON true
+     WHERE p.geom && ${ENV}`,
   );
   const buildings = await q<{ f: any }>(
     `SELECT json_build_object('type','Feature','geometry',ST_AsGeoJSON(b.geom, 6)::json,'properties',json_build_object('use',b.use_name)) f
@@ -144,6 +157,11 @@ async function main() {
   writeFileSync(`${OUT}/zgrade.json`, fc(buildings));
   writeFileSync(`${OUT}/ko.json`, JSON.stringify(kos));
   writeFileSync(`${OUT}/oglasi.json`, JSON.stringify(listings, null, 1));
+  // prostorni planovi (ISPU) čiji obuhvat siječe isječak pregleda
+  const env = await one<{ a: number; b: number; c: number; d: number }>(`SELECT ST_XMin(e) a, ST_YMin(e) b, ST_XMax(e) c, ST_YMax(e) d FROM (SELECT ST_Transform(${ENV}, 3765) e) x`);
+  const catalog = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../data/ispu-plans.json'), 'utf8')) as Record<string, [string, string, number, number, number, number][]>;
+  const plans = Object.fromEntries(Object.entries(catalog).map(([k, list]) => [k, list.filter(([, , a, b, c, d]) => a < env!.c && c > env!.a && b < env!.d && d > env!.b && c - a < 200000)]).filter(([, l]) => l.length));
+  writeFileSync(`${OUT}/planovi.json`, JSON.stringify(plans));
   console.log(`${parcels.length} čestica, ${buildings.length} zgrada, ${kos.length} k.o. → ${OUT}`);
   await pool.end();
 }

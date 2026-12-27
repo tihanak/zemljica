@@ -12,6 +12,9 @@ import { SellScreen, NewListingScreen, ListingScreen } from './screens/SellScree
 import { MessagesScreen, ConversationScreen } from './screens/MessagesScreens';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { AdminScreen } from './screens/AdminScreen';
+import { MarketScreen } from './screens/MarketScreen';
+import { PrivateMapScreen } from './screens/PrivateMapScreen';
+import { LeadReplyScreen } from './screens/LeadReplyScreen';
 
 function BottomNav() {
   const t = useT();
@@ -39,7 +42,8 @@ function Shell() {
   const loc = useLocation();
   const t = useT();
   const [intro, setIntro] = useState(() => introNeeded(loc.pathname, loc.search));
-  const inThread = /^\/poruke\/.+/.test(loc.pathname);
+  // razgovor i odgovor prodavatelja bez računa nemaju donji izbornik
+  const inThread = /^\/(poruke\/.+|odgovor\/)/.test(loc.pathname);
   return (
     <div className={intro ? 'app with-intro' : 'app'}>
       {DEMO && <div className="demo-banner">{t('demo.banner')}</div>}
@@ -58,6 +62,9 @@ function Shell() {
           <Route path="/poruke/:id" element={<ConversationScreen />} />
           <Route path="/profil" element={<ProfileScreen />} />
           <Route path="/admin" element={<AdminScreen />} />
+          <Route path="/trziste" element={<MarketScreen />} />
+          <Route path="/moja-karta" element={<PrivateMapScreen />} />
+          <Route path="/odgovor/:token" element={<LeadReplyScreen />} />
         </Routes>
       </main>
       {!inThread && !intro && <BottomNav />}
