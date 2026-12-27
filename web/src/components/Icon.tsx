@@ -22,6 +22,10 @@ const paths: Record<string, string> = {
   offline: 'M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0M12 19.5h.01M3 3l18 18',
   clock: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 7v5l3 2',
   photos: 'M3 5h18v14H3zM3 15l5-5 5 5 3-3 5 5',
+  radius: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 12l6-4M12 12h.01',
+  aerial: 'M3 4h18v16H3zM12 4v16M3 14l4-4 5 5',
+  time: 'M3 12a9 9 0 1 0 3-6.7M3 4v4h4M12 7v5l3 2',
+  neighbours: 'M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z',
   camera: 'M4 7h4l2-3h4l2 3h4v12H4zM12 10a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z',
 };
 

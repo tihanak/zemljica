@@ -6,6 +6,7 @@
 import { ApiError, demoPhotos, getToken, type DayNotes, type Note, type StoryItem } from './api';
 import { landTypeFor, LAND_GROUPS, plan, sidesOf, type LandType, type SideNote } from './land';
 import { bbox, contains, featureAt, labelPoint, polys } from './geo';
+import { COMPARABLE, connected, distance, MAX_GROUP, median, MIN_SHARED_M, sharedEdge } from './explore';
 
 const BASE = import.meta.env.BASE_URL;
 const KEY = 'zemljica.demo.v5';
@@ -329,6 +330,68 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
         area_m2: fs.reduce((t, f) => t + f.properties.a, 0), use: big.properties.use || null });
     }
     return out(res);
+  }
+
+  // --- istraživanje karte (krug, susjedne, usporedive cijene, izvoz) ---
+  const liveCentres = async () => {
+    const res = [];
+    for (const l of s.listings.filter(isLive)) {
+      const fs = await parcelsOf(l);
+      if (!fs.length) continue;
+      const big = [...fs].sort((a, c) => c.properties.a - a.properties.a)[0];
+      res.push({ l, centre: labelPoint(union(fs)) as [number, number], area: fs.reduce((t, f) => t + f.properties.a, 0), use: big.properties.use || null });
+    }
+    return res;
+  };
+  if (P === '/api/listings/radius') {
+    const c: [number, number] = [Number(qp.get('lng')), Number(qp.get('lat'))], r = Number(qp.get('r'));
+    if (!(r >= 10 && r <= 50000)) throw err(400, 'Neispravan polumjer');
+    const offset = Number(qp.get('offset') ?? 0), limit = Number(qp.get('limit') ?? 30);
+    const hits = (await liveCentres()).map((x) => ({ ...x, d: Math.round(distance(c, x.centre)) })).filter((x) => x.d <= r).sort((a, z) => a.d - z.d);
+    return out({ total: hits.length, items: hits.slice(offset, offset + limit).map(({ l, centre, area, use, d }) => ({
+      id: l.id, title: l.title, kind: l.kind, land_type: l.land_type, price_eur: l.price_eur, area_m2: area, parcel_id: l.parcel_ids[0], use, lng: centre[0], lat: centre[1], dist_m: d })) });
+  }
+  if ((m = P.match(/^\/api\/parcels\/(\d+)\/adjacent$/))) {
+    const { parcels, list } = await load();
+    const f = parcels.get(Number(m[1]));
+    if (!f) throw err(404, 'Nema čestice');
+    const [w, so, e, n] = bbox(f.geometry), pad = 1e-6;
+    const near = list.filter((g) => { if (g === f) return false; const [a, b1, c2, d] = bbox(g.geometry); return a <= e + pad && c2 >= w - pad && b1 <= n + pad && d >= so - pad; });
+    return out(near.map((g) => ({ id: g.properties.id, broj: g.properties.broj, area_m2: g.properties.a, use: g.properties.use || null, shared_m: Math.round(sharedEdge(f.geometry, g.geometry) * 10) / 10, geometry: g.geometry }))
+      .filter((x) => x.shared_m > MIN_SHARED_M).sort((a, z) => z.shared_m - a.shared_m));
+  }
+  if (P === '/api/parcels/group') {
+    const ids: number[] = [...new Set<number>(b.ids ?? [])];
+    if (!ids.length || ids.length > MAX_GROUP) throw err(400, `Odaberi od 1 do ${MAX_GROUP} čestica`);
+    const { parcels } = await load();
+    const fs = ids.map((id) => parcels.get(id));
+    if (fs.some((f) => !f)) throw err(404, 'Neka čestica nije pronađena');
+    const edges: [number, number][] = [];
+    fs.forEach((a, i) => fs.slice(i + 1).forEach((c) => { if (sharedEdge(a!.geometry, c!.geometry) > MIN_SHARED_M) edges.push([a!.properties.id, c!.properties.id]); }));
+    if (!connected(ids, edges)) throw err(400, 'Čestice moraju biti povezane zajedničkim rubom');
+    return out({ parcels: await Promise.all(fs.map(async (f) => ({ id: f!.properties.id, broj: f!.properties.broj, area_m2: f!.properties.a, ko_name: await koName(f!.properties.ko) }))),
+      area_m2: fs.reduce((t, f) => t + f!.properties.a, 0), geometry: union(fs as Feature[]) });
+  }
+  if ((m = P.match(/^\/api\/parcels\/(\d+)\/comparables$/))) {
+    const id = Number(m[1]);
+    const f = (await load()).parcels.get(id);
+    if (!f) throw err(404, 'Nema čestice');
+    const all = await liveCentres();
+    const own = all.find((x) => x.l.parcel_ids.includes(id));
+    const base = own ? { area: own.area, use: own.use, centre: own.centre } : { area: f.properties.a, use: f.properties.use || null, centre: labelPoint(f.geometry) as [number, number] };
+    const rows = all.filter((x) => x !== own && x.use === base.use && x.area >= base.area * COMPARABLE.minRatio && x.area <= base.area * COMPARABLE.maxRatio)
+      .map((x) => ({ ...x, d: Math.round(distance(base.centre, x.centre)) })).filter((x) => x.d <= COMPARABLE.radiusM).sort((a, z) => a.d - z.d);
+    const per = rows.map((x) => x.l.price_eur / x.area), enough = rows.length >= COMPARABLE.minCount, r2 = (v: number) => Math.round(v * 100) / 100;
+    return out({ use: base.use, count: rows.length, enough, median_eur_m2: enough ? r2(median(per)) : null, min_eur_m2: enough ? r2(Math.min(...per)) : null, max_eur_m2: enough ? r2(Math.max(...per)) : null,
+      this_eur_m2: own ? r2(own.l.price_eur / own.area) : null,
+      items: enough ? rows.slice(0, 8).map((x) => ({ id: x.l.id, title: x.l.title, price_eur: x.l.price_eur, area_m2: x.area, dist_m: x.d, parcel_id: x.l.parcel_ids[0] })) : [] });
+  }
+  if (P === '/api/parcels/export') {
+    const { parcels } = await load();
+    const fs = (b.ids as number[] ?? []).map((id) => parcels.get(id)).filter(Boolean) as Feature[];
+    return out({ type: 'FeatureCollection', features: await Promise.all(fs.map(async (f) => ({ type: 'Feature', geometry: f.geometry, properties: {
+      id: f.properties.id, broj: f.properties.broj, ko: await koName(f.properties.ko), ko_id: f.properties.ko, povrsina_m2: Math.round(f.properties.a), namjena: f.properties.use || null,
+      cijena_eur: s.listings.find((l) => isLive(l) && l.parcel_ids.includes(f.properties.id))?.price_eur ?? null } }))) });
   }
 
   // --- oglasi vlasnika ---

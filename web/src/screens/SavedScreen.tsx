@@ -11,6 +11,8 @@ import { TopBar } from '../components/TopBar';
 import { Icon } from '../components/Icon';
 import { LandMarks } from '../components/LandShape';
 import { titleCase } from './ParcelSheet';
+import { downloadGeoJSON } from '../lib/explore';
+import { toast } from '../lib/toast';
 
 const ICON: Record<string, string> = { price_drop: 'bookmark', listed: 'bell', new_listing: 'bell', search: 'search', search_match: 'search', sold: 'check', approved: 'shield', review: 'shield' };
 
@@ -78,7 +80,11 @@ function Saved() {
         <h1 className="page-title">{items?.length ? t('saved.which') : t('nav.saved')}</h1>
         {items === null && <p>{t('common.loading')}</p>}
         {items?.length === 0 && <p>{t('saved.empty')}</p>}
-        {!!items?.length && <><p>{t('saved.whichText')}</p><SameScale items={items} /></>}
+        {!!items?.length && <><p>{t('saved.whichText')}</p><SameScale items={items} />
+          <button className="btn alt" onClick={async () => {
+            try { downloadGeoJSON(await api('/api/parcels/export', { body: { ids: items.map((f) => f.id) } })); } catch { toast(t('common.error')); }
+          }}><Icon name="download" size={20} />{t('export.geojson')}</button>
+          <span className="hint">{t('export.hint')}</span></>}
       </div>
       <div className="bands">
         {items?.map((f) => (

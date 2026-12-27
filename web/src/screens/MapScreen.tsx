@@ -17,6 +17,8 @@ import { TopBar } from '../components/TopBar';
 import { PaintSheet, ParcelSheet } from './ParcelSheet';
 import { ParcelDetail, type DetailStep } from './ParcelDetail';
 import { SearchOverlay } from './SearchOverlay';
+import { RadiusBar } from '../components/RadiusSearch';
+import { circle } from '../lib/explore';
 
 // Vite ne prepoznaje automatski MapLibre worker, pa mu dajemo izravan URL.
 maplibregl.setWorkerUrl(workerUrl);
@@ -75,6 +77,8 @@ export function MapScreen({ active }: { active: boolean }) {
   const offlineRef = useRef(false);
   offlineRef.current = offlineMode;
   const [zoneOn, setZoneOn] = useState(false);
+  // krug pretrage oko središta karte (polumjer u metrima; null = isključeno)
+  const [radius, setRadius] = useState<number | null>(null);
 
   const koHere = kos
     .filter((k) => center.lng >= k.west && center.lng <= k.east && center.lat >= k.south && center.lat <= k.north)
@@ -138,7 +142,7 @@ export function MapScreen({ active }: { active: boolean }) {
       attributionControl: false,
       style: {
         version: 8,
-        sources: { ...sources, sale: { type: 'geojson', data: EMPTY }, marks: { type: 'geojson', data: EMPTY }, sel: { type: 'geojson', data: EMPTY }, me: { type: 'geojson', data: EMPTY }, area: { type: 'geojson', data: EMPTY }, offline: { type: 'geojson', data: EMPTY } },
+        sources: { ...sources, sale: { type: 'geojson', data: EMPTY }, marks: { type: 'geojson', data: EMPTY }, sel: { type: 'geojson', data: EMPTY }, me: { type: 'geojson', data: EMPTY }, area: { type: 'geojson', data: EMPTY }, radius: { type: 'geojson', data: EMPTY }, offline: { type: 'geojson', data: EMPTY } },
         layers: [
           { id: 'bg', type: 'background', paint: { 'background-color': C.road } },
           ...(brand.basemap ? [{ id: 'base', type: 'raster' as const, source: 'base', paint: { 'raster-opacity': 0.5, 'raster-saturation': -0.6 } }] : []),
@@ -165,6 +169,9 @@ export function MapScreen({ active }: { active: boolean }) {
           { id: 'area-fill', type: 'fill', source: 'area', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': C.ink, 'fill-opacity': 0.08 } },
           { id: 'area-line', type: 'line', source: 'area', filter: ['!=', ['geometry-type'], 'Point'], paint: { 'line-color': C.ink, 'line-width': 3, 'line-dasharray': [2, 1.5] } },
           { id: 'area-pts', type: 'circle', source: 'area', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 6, 'circle-color': C.white, 'circle-stroke-color': C.ink, 'circle-stroke-width': 3 } },
+          { id: 'radius-fill', type: 'fill', source: 'radius', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': C.ink, 'fill-opacity': 0.06 } },
+          { id: 'radius-line', type: 'line', source: 'radius', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'line-color': C.ink, 'line-width': 2.5 } },
+          { id: 'radius-dot', type: 'circle', source: 'radius', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': C.ink, 'circle-stroke-color': C.white, 'circle-stroke-width': 2 } },
           { id: 'me-dot', type: 'circle', source: 'me', paint: { 'circle-radius': 8, 'circle-color': C.ink, 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
         ],
       },
@@ -276,6 +283,22 @@ export function MapScreen({ active }: { active: boolean }) {
     onStyle(m, apply);
   }, [drawing, pts, area]);
 
+  // ---- krug pretrage: središte karte i polumjer ----
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const c: [number, number] = [center.lng, center.lat];
+    const fs: GeoJSON.Feature[] = radius ? [{ type: 'Feature', properties: {}, geometry: circle(c, radius) }, { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } }] : [];
+    onStyle(m, () => (m.getSource('radius') as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: fs }));
+  }, [radius, center.lng, center.lat]);
+  /** Uključi krug i približi kartu tako da cijeli stane na ekran. */
+  const toggleRadius = () => {
+    if (radius) { setRadius(null); return; }
+    const m = map.current, r = 500;
+    setRadius(r); setPanel(null);
+    if (m && m.getZoom() < 14.5) m.easeTo({ zoom: 14.5 });
+  };
+
   // ---- bez signala: obris čestica iz spremljene k.o. (stvarna aplikacija; pregled ih već ima) ----
   useEffect(() => {
     const on = () => setNetDown(false), off = () => setNetDown(true);
@@ -384,6 +407,7 @@ export function MapScreen({ active }: { active: boolean }) {
         {!sel && (
           <div className="map-tools">
             <button className="sq white" aria-label={t('map.myLocation')} title={t('map.myLocation')} aria-pressed={gpsOn} onClick={locate}><Icon name="gps" /></button>
+            {!selling && <button className="sq white" aria-label={t('radius.title')} title={t('radius.title')} aria-pressed={!!radius} onClick={toggleRadius}><Icon name="radius" /></button>}
             {!selling && <button className="sq white" aria-label={t('map.draw')} title={t('map.draw')} aria-pressed={drawing || !!area} onClick={startDraw}><Icon name="area" /></button>}
             <button className="sq white" aria-label={t('map.layers')} title={t('map.layers')} aria-pressed={panel === 'layers'} onClick={() => setPanel('layers')}><Icon name="layers" /></button>
           </div>
@@ -402,7 +426,10 @@ export function MapScreen({ active }: { active: boolean }) {
           </div>
         )}
 
-        {!sel && !drawing && (
+        {!sel && !drawing && !selling && radius && (
+          <RadiusBar center={center} radius={radius} onRadius={setRadius} onClose={() => setRadius(null)} onPick={(id) => select({ id }, true)} />
+        )}
+        {!sel && !drawing && !(radius && !selling) && (
           <div className="map-foot">
             {selling ? (
               <Link className="btn btn-block" to="/prodajem/novi">{t('map.pickByNumber')}</Link>

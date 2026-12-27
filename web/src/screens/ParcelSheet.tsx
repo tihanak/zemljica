@@ -5,6 +5,9 @@ import { api, type Listing, type Parcel } from '../lib/api';
 import { landStyle, landTypeFor, LAND_TYPES, type LandType } from '../lib/land';
 import { useSession } from '../lib/session';
 import { Icon } from '../components/Icon';
+import { AerialCompare } from '../components/AerialCompare';
+import { ComparablePrices } from '../components/ComparablePrices';
+import { Neighbours } from '../components/Neighbours';
 
 export const titleCase = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 
@@ -45,6 +48,27 @@ function FollowButton({ parcelId }: { parcelId: number }) {
   return <button className={'ib' + (saved ? ' on' : '')} aria-label={label} title={label} aria-pressed={saved} onClick={toggle}><Icon name="bookmark" /></button>;
 }
 
+type Tool = 'aerial' | 'time' | 'neighbours';
+/** Alati čestice (prema Ivanovoj Zemljici): plan i snimka, kroz vrijeme, odabir susjednih. */
+function ParcelTools({ parcel: p }: { parcel: Parcel }) {
+  const t = useT();
+  const [tool, setTool] = useState<Tool | null>(null);
+  if (p.offline) return null;
+  const geometry = p.listing?.geometry ?? p.geometry;
+  const title = `k.č. ${p.listing?.parcels.map((x) => x.broj).join(', ') ?? p.broj}, K.O. ${titleCase(p.ko_name)}`;
+  return (
+    <>
+      <div className="chips" role="group" aria-label={t('tools.title')}>
+        <button onClick={() => setTool('aerial')}><Icon name="aerial" size={18} />{t('tools.aerial')}</button>
+        <button onClick={() => setTool('time')}><Icon name="time" size={18} />{t('tools.time')}</button>
+        <button onClick={() => setTool('neighbours')}><Icon name="neighbours" size={18} />{t('tools.neighbours')}</button>
+      </div>
+      {(tool === 'aerial' || tool === 'time') && <AerialCompare geometry={geometry as any} title={title} mode={tool} onClose={() => setTool(null)} />}
+      {tool === 'neighbours' && <Neighbours parcel={p} onClose={() => setTool(null)} />}
+    </>
+  );
+}
+
 /** Dodirnuta čestica: na prodaju (u boji zemlje) ili ne (bijelo). */
 export function ParcelSheet({ parcel: p, onClose, onOpen, onSell, onChange }: {
   parcel: Parcel; onClose: () => void; onOpen: (step: 'view' | 'walk') => void; onSell: () => void; onChange: (p: Parcel) => void;
@@ -68,6 +92,7 @@ export function ParcelSheet({ parcel: p, onClose, onOpen, onSell, onChange }: {
           <button className="btn" onClick={() => onOpen('walk')}>{t('walk.title')}</button>
           <button className="btn alt" onClick={() => onOpen('view')}>{t('parcel.full')}</button>
         </div>
+        <ParcelTools parcel={p} />
       </Sheet>
     );
   }
@@ -89,6 +114,8 @@ export function ParcelSheet({ parcel: p, onClose, onOpen, onSell, onChange }: {
             <button className="btn alt" onClick={interest} disabled={busy} aria-pressed={p.i_am_interested}>{p.i_am_interested ? t('parcel.interested') : t('parcel.interest')}</button>
           </div>
           <p className="hint">{p.interest_count > 0 && <b>{t('parcel.interestCount', { n: p.interest_count })}. </b>}{t('parcel.interestHint')}</p>
+          <ComparablePrices parcelId={p.id} compact />
+          <ParcelTools parcel={p} />
         </>
       )}
       <a className="hint" href="https://oss.uredjenazemlja.hr/" target="_blank" rel="noreferrer">{t('parcel.official')}</a>

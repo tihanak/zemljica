@@ -60,7 +60,7 @@ h3 { font-size: 28px; line-height: 1; }
 .intro-head .logo-slogan { width: 350px; }
 .intro-foot { background: var(--white); padding: 14px 20px max(16px, var(--bottom)); }
 .intro-foot .btn { max-width: 520px; display: flex; margin: 0 auto; }
-.with-intro .land-bar, .with-intro .map-tools, .with-intro .map-foot { display: none; }
+.with-intro .land-bar, .with-intro .map-tools, .with-intro .map-foot, .with-intro .radius-bar { display: none; }
 @media (max-height: 620px) {
   .intro-head { display: flex; align-items: center; gap: 14px; padding: calc(16px + var(--top)) 20px 18px; min-height: 168px; }
   .intro-head .logo-mark { width: 78px; margin: 0; }
@@ -310,3 +310,41 @@ h3 { font-size: 28px; line-height: 1; }
 .toast { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; max-width: min(92vw, 460px); bottom: calc(92px + var(--bottom)); z-index: 60; background: var(--ink); color: var(--white); border: 2px solid var(--white); padding: 12px 18px; border-radius: 4px; font-weight: 600; animation: rise 200ms ease both; }
 
 @media (prefers-reduced-motion: reduce) { .sheet, .toast { animation: none; } }
+
+/* ---- istraživanje karte (prema Ivanovoj Zemljici) ---- */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips button { min-height: 40px; padding: 6px 12px; display: inline-flex; align-items: center; gap: 6px; border: 1.5px solid currentColor; border-radius: 999px; background: none; color: inherit; font-weight: 600; font-size: 15px; }
+.chips button:active { transform: translateY(1px); }
+
+.radius-bar { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 3; max-width: 520px; margin: 0 auto; background: var(--white); color: var(--ink); border-radius: 6px; box-shadow: 0 0 0 1px var(--hedge), 0 8px 24px rgb(0 0 0 / .14); padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
+.radius-count { background: none; border: 0; color: inherit; text-align: left; font-size: 16px; padding: 4px 0; min-height: 44px; }
+.radius-count b { font: 800 30px/1 var(--font-display); margin-right: 4px; }
+.radius-count:disabled { opacity: 1; }
+.radius-count:not(:disabled) { text-decoration: underline; text-underline-offset: 4px; }
+.radius-bar input[type=range] { width: 100%; accent-color: var(--ink); min-height: 32px; }
+.bands button.band { width: 100%; border: 0; text-align: left; font: inherit; }
+
+.aerial { background: var(--ink); color: var(--white); overflow: hidden; }
+.aerial-head { display: flex; align-items: center; gap: 12px; padding: calc(10px + var(--top)) 14px 10px; }
+.aerial-head h1 { font-size: 24px; }
+.aerial-head p { font-size: 14px; opacity: .8; }
+.aerial-head .sq { background: var(--white); color: var(--ink); }
+.aerial-stage { position: relative; flex: 1; min-height: 0; touch-action: none; }
+.aerial-map { position: absolute; inset: 0; }
+.aerial-map.top { pointer-events: none; }
+.aerial-tag { position: absolute; top: 10px; z-index: 2; background: rgb(0 0 0 / .62); color: #fff; font-size: 13px; font-weight: 600; padding: 4px 8px; border-radius: 4px; pointer-events: none; }
+.aerial-tag.l { left: 10px; }
+.aerial-tag.r { right: 10px; }
+.aerial-divider { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: #fff; z-index: 2; box-shadow: 0 0 0 1px rgb(0 0 0 / .25); }
+.aerial-divider button { position: absolute; top: 50%; left: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; border: 0; background: #fff; color: var(--ink); display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 10px rgb(0 0 0 / .3); cursor: ew-resize; touch-action: none; }
+.aerial-divider button svg:last-child { transform: scaleX(-1); }
+.aerial-note { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 3; background: rgb(0 0 0 / .72); color: #fff; padding: 10px 12px; border-radius: 4px; font-size: 14px; }
+.aerial-foot { padding: 12px 16px calc(14px + var(--bottom)); display: flex; flex-direction: column; gap: 10px; background: var(--ink); }
+.aerial-foot .hint { color: rgb(255 255 255 / .75); }
+.aerial-pick { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
+.aerial-pick select { min-height: 44px; font: inherit; font-size: 16px; padding: 0 8px; border-radius: 4px; border: 0; background: var(--white); color: var(--ink); }
+
+svg.neighbours { width: 100%; height: min(46vh, 420px); flex: none; background: var(--road); border-radius: 4px; touch-action: manipulation; }
+svg.neighbours path:focus-visible { outline: none; stroke-width: 3; }
+.compare .lines button { background: none; border: 0; border-top: 1px solid var(--hedge); font: inherit; color: inherit; text-align: left; width: 100%; }
+.compare .lines button:disabled { opacity: 1; }

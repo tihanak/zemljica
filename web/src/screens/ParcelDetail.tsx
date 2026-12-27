@@ -12,6 +12,7 @@ import { LandOutline, LandShape } from '../components/LandShape';
 import { ParcelShape } from '../components/ParcelShape';
 import { DayStrip, StoryTimeline } from '../components/Story';
 import { Walk } from '../components/Walk';
+import { ComparablePrices } from '../components/ComparablePrices';
 import { titleCase, useFavorite } from './ParcelSheet';
 
 export type DetailStep = 'view' | 'walk' | 'write' | 'sent';
@@ -75,6 +76,7 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
             <p><b>{fmtEur(Math.max(1, Math.round(l.price_eur / area)))}</b>{t('parcel.perM2')}</p>
             <p><b>{p.buildings.length ? [...new Set(p.buildings.map(titleCase))].join(', ') : p.land_use.map((u) => titleCase(u.name)).join(', ') || '—'}</b>{p.buildings.length ? t('parcel.onIt') : t('parcel.cadastreUse')}</p>
           </section>
+          <ComparablePrices parcelId={p.id} />
           {(l.owner_quote || l.description) && (
             <section>
               {l.owner_quote && <h2>{l.title}</h2>}
