@@ -9,6 +9,7 @@ import { config } from '../config.js';
 import { requireUser } from '../lib/auth.js';
 import { HttpError, badRequest, forbidden, notFound } from '../lib/errors.js';
 import { billing } from '../lib/billing.js';
+import { LandType, Sides } from '../lib/land.js';
 import { listingLive, listingSold, parcelTaken, priceChanged } from '../lib/events.js';
 
 const ListingInput = z.object({
@@ -19,6 +20,8 @@ const ListingInput = z.object({
   priceEur: z.coerce.number().int().min(100, 'Upiši stvarnu cijenu u eurima (najmanje 100 €)'),
   parcelIds: z.array(z.coerce.number().int()).min(1, 'Odaberi barem jednu česticu').max(20),
   ownerQuote: z.string().trim().max(200).optional(),
+  // bez odabira vrijedi način uporabe iz katastra
+  landType: LandType.optional(),
 });
 
 /** Bilješke rukom, u koordinatama 0..1000 okvira oblika čestice. */
@@ -40,9 +43,9 @@ const ALLOWED_MIME = new Set(['application/pdf', 'image/jpeg', 'image/png', 'ima
 export async function listingView(id: string) {
   return one(
     `SELECT l.id, l.owner_id, l.kind, l.title, l.description, l.price_eur, l.status, l.review_note, l.verified_at,
-            l.owner_quote, l.notes, l.story, l.day, l.created_at, l.updated_at, l.confirmed_at,
+            l.owner_quote, l.notes, l.story, l.day, l.land_type, l.sides, l.created_at, l.updated_at, l.confirmed_at,
             (SELECT value::int FROM app_setting WHERE key = 'confirm_days') AS confirm_days,
-            (SELECT json_agg(json_build_object('price_eur', h.price_eur, 'changed_at', h.changed_at) ORDER BY h.changed_at) FROM listing_price h WHERE h.listing_id = l.id) AS price_history,
+            (SELECT coalesce(json_agg(json_build_object('price_eur', h.price_eur, 'changed_at', h.changed_at) ORDER BY h.changed_at), '[]') FROM listing_price h WHERE h.listing_id = l.id) AS price_history,
             (SELECT count(DISTINCT w.user_id)::int FROM (
                SELECT f.user_id FROM favorite f JOIN listing_parcel lp ON lp.parcel_id = f.parcel_id WHERE lp.listing_id = l.id
                UNION SELECT i.user_id FROM parcel_interest i JOIN listing_parcel lp ON lp.parcel_id = i.parcel_id WHERE lp.listing_id = l.id) w
@@ -89,8 +92,9 @@ export async function listingRoutes(app: FastifyInstance) {
     if (taken) throw new HttpError(409, `Čestica ${taken} već ima aktivan oglas`);
     const id = await tx(async (c) => {
       const r = await c.query(
-        `INSERT INTO listing (owner_id, kind, title, description, price_eur, owner_quote) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-        [req.user.id, body.kind, body.title, body.description, body.priceEur, body.ownerQuote || null],
+        `INSERT INTO listing (owner_id, kind, title, description, price_eur, owner_quote, land_type)
+         VALUES ($1, $2, $3, $4, $5, $6, coalesce($7, land_type_for($2, (SELECT land_use->0->>'name' FROM parcel WHERE id = ANY($8::bigint[]) ORDER BY area_m2 DESC LIMIT 1)))) RETURNING id`,
+        [req.user.id, body.kind, body.title, body.description, body.priceEur, body.ownerQuote || null, body.landType ?? null, body.parcelIds],
       );
       const lid = r.rows[0].id as string;
       await c.query('INSERT INTO listing_parcel (listing_id, parcel_id) SELECT $1, unnest($2::bigint[]) ON CONFLICT DO NOTHING', [lid, body.parcelIds]);
@@ -112,6 +116,8 @@ export async function listingRoutes(app: FastifyInstance) {
       notes: Notes.optional(),
       story: Story.optional(),
       day: Day.optional(),
+      landType: LandType.optional(),
+      sides: Sides.optional(),
     }).parse(req.body);
     if (body.status) {
       const allowed: Record<string, string[]> = { approved: ['paused', 'sold'], paused: ['approved', 'sold'] };
@@ -122,12 +128,15 @@ export async function listingRoutes(app: FastifyInstance) {
               price_eur = coalesce($4, price_eur), status = coalesce($5, status),
               owner_quote = CASE WHEN $6::text IS NULL THEN owner_quote ELSE nullif($6, '') END,
               notes = coalesce($7::jsonb, notes), story = coalesce($8::jsonb, story),
-              day = CASE WHEN $9::text IS NULL THEN day ELSE nullif($9::jsonb, 'null'::jsonb) END, updated_at = now(),
+              day = CASE WHEN $9::text IS NULL THEN day ELSE nullif($9::jsonb, 'null'::jsonb) END,
+              land_type = coalesce($10, land_type), sides = coalesce($11::jsonb, sides),
+              kind = CASE WHEN $10 = 'kuca' THEN 'kuca' WHEN $10 IS NULL THEN kind ELSE 'zemljiste' END, updated_at = now(),
               confirmed_at = CASE WHEN $5 = 'approved' THEN now() ELSE confirmed_at END
        WHERE id = $1`,
       [id, body.title ?? null, body.description ?? null, body.priceEur ?? null, body.status ?? null,
        body.ownerQuote ?? null, body.notes ? JSON.stringify(body.notes) : null,
-       body.story ? JSON.stringify(body.story) : null, body.day !== undefined ? JSON.stringify(body.day) : null],
+       body.story ? JSON.stringify(body.story) : null, body.day !== undefined ? JSON.stringify(body.day) : null,
+       body.landType ?? null, body.sides ? JSON.stringify(body.sides) : null],
     );
     if (body.priceEur && body.priceEur !== l.price_eur) {
       await q('INSERT INTO listing_price (listing_id, price_eur) VALUES ($1, $2)', [id, body.priceEur]);

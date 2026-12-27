@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { fmtArea, fmtDate, fmtEur, useT } from '../i18n';
+import { landStyle, noteFor, pathOf, plan, box, r1, ringsPath, sidesOf, type LandType } from '../lib/land';
+import { brand } from '../brand';
+import { useSession } from '../lib/session';
+import { LandPicker, suggestLand, titleCase } from './ParcelSheet';
 import { useConfig } from '../lib/config';
 import { api, photoUrl, type Ko, type Listing, type Parcel } from '../lib/api';
 import { RequireLogin } from '../components/RequireLogin';
@@ -15,37 +19,38 @@ import type { MessageKey } from '../i18n/hr';
 
 function StatusTag({ l }: { l: Listing }) {
   const t = useT();
-  const cls = l.status === 'approved' ? (l.is_live ? 'lime' : 'ink') : l.status === 'rejected' ? 'coral' : '';
-  return <span className={'tag ' + cls}>{t(`listing.status.${l.status}` as MessageKey)}</span>;
+  return <span className="tag">{t(`listing.status.${l.status}` as MessageKey)}</span>;
 }
 
 function Page({ children }: { children: React.ReactNode }) {
-  return <div className="page" style={{ padding: 0 }}><TopBar /><RequireLogin><div className="page-inner">{children}</div></RequireLogin></div>;
+  return <div className="page"><TopBar /><RequireLogin><div className="page-inner">{children}</div></RequireLogin></div>;
 }
 
 export function SellScreen() {
   const t = useT();
+  const { me } = useSession();
   const [items, setItems] = useState<Listing[] | null>(null);
-  useEffect(() => { api<Listing[]>('/api/listings/mine').then(setItems).catch(() => setItems([])); }, []);
+  useEffect(() => { if (me) api<Listing[]>('/api/listings/mine').then(setItems).catch(() => setItems([])); else setItems(null); }, [me]);
   return (
-    <Page>
-      <h1 className="page-title">{t('sell.title')}</h1>
-      <p style={{ margin: 0, lineHeight: 1.45 }}>{t('sell.intro')}</p>
-      <Link to="/prodajem/novi" className="btn btn-lime btn-block" style={{ minHeight: 56, fontSize: 16 }}>{t('sell.new')}</Link>
-      <h2 style={{ margin: '10px 0 0', fontSize: 18 }}>{t('sell.mine')}</h2>
-      {items?.length === 0 && <p className="muted">{t('sell.none')}</p>}
-      <div className="list">
+    <div className="page">
+      <TopBar />
+      <div className="page-inner">
+        <h1 className="page-title">{t('sell.title')}</h1>
+        <p>{t('sell.intro')}</p>
+        <Link to="/?prodajem=1&nova=1" className="btn btn-block">{t('sell.onMap')}</Link>
+        <Link to="/prodajem/novi" className="btn alt btn-block">{t('sell.byNumber')}</Link>
+        {me && <h2>{t('sell.mine')}</h2>}
+        {items?.length === 0 && <p className="muted">{t('sell.none')}</p>}
+      </div>
+      <div className="bands">
         {items?.map((l) => (
-          <Link key={l.id} to={`/prodajem/${l.id}`} className="conv-item">
-            <div className="row between"><strong className="ellipsis">{l.title}</strong><StatusTag l={l} /></div>
-            <span className="muted" style={{ fontSize: 13 }}>
-              <span className="mono">{fmtEur(l.price_eur)}</span> · k.č. <span className="mono">{l.parcels.map((p) => p.broj).join(', ')}</span>
-              {' · '}{l.is_live ? t('listing.live') : t('listing.notLive')}
-            </span>
+          <Link key={l.id} to={`/prodajem/${l.id}`} className="band" style={landStyle(l.land_type)}>
+            <span className="grow"><b>{l.title}</b>{t(`listing.status.${l.status}` as MessageKey)}, {(l.is_live ? t('listing.live') : t('listing.notLive')).toLowerCase()}</span>
+            <b>{fmtEur(l.price_eur)}</b>
           </Link>
         ))}
       </div>
-    </Page>
+    </div>
   );
 }
 
@@ -55,7 +60,7 @@ export function NewListingScreen() {
   const [params] = useSearchParams();
   const [kos, setKos] = useState<Ko[]>([]);
   const [parcels, setParcels] = useState<{ id: number; broj: string; area_m2: number; ko_name: string }[]>([]);
-  const [kind, setKind] = useState<'zemljiste' | 'kuca'>('zemljiste');
+  const [land, setLand] = useState<LandType | null>(null);
   const [title, setTitle] = useState('');
   const [quote, setQuote] = useState('');
   const [description, setDescription] = useState('');
@@ -66,43 +71,43 @@ export function NewListingScreen() {
   useEffect(() => { api<Ko[]>('/api/ko').then(setKos).catch(() => {}); }, []);
   useEffect(() => {
     const id = params.get('cestica');
-    if (id) api<Parcel>(`/api/parcels/${id}`).then((p) => setParcels([{ id: p.id, broj: p.broj, area_m2: p.area_m2, ko_name: p.ko_name }])).catch(() => {});
+    if (id) api<Parcel>(`/api/parcels/${id}`).then((p) => { setParcels([{ id: p.id, broj: p.broj, area_m2: p.area_m2, ko_name: p.ko_name }]); setLand((x) => x ?? suggestLand(p)); }).catch(() => {});
   }, [params]);
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      const l = await api<Listing>('/api/listings', { body: { kind, title, description, priceEur: Number(price.replace(/\D/g, '')), ownerQuote: quote || undefined, parcelIds: parcels.map((p) => p.id) } });
+      const l = await api<Listing>('/api/listings', { body: { kind: land === 'kuca' ? 'kuca' : 'zemljiste', landType: land ?? undefined, title, description, priceEur: Number(price.replace(/\D/g, '')), ownerQuote: quote || undefined, parcelIds: parcels.map((p) => p.id) } });
       nav(`/prodajem/${l.id}`, { replace: true });
     } catch (err: any) { setError(err.message); } finally { setBusy(false); }
   };
 
   return (
     <Page>
-      <h1 className="page-title">{t('sell.new').replace('+ ', '')}</h1>
+      <h1 className="page-title">{t('sell.new')}</h1>
       <section className="card">
         <h3>{t('sell.step1')}</h3>
         <span className="hint">{t('sell.pickHint')}</span>
         {parcels.map((p) => (
-          <div key={p.id} className="row between" style={{ background: 'var(--peach)', borderRadius: 18, padding: '8px 8px 8px 14px' }}>
-            <span><span className="mono" style={{ fontWeight: 600 }}>k.č. {p.broj}</span> · {p.ko_name} · <span className="mono">{fmtArea(p.area_m2)}</span></span>
-            <button className="chip" onClick={() => setParcels(parcels.filter((x) => x.id !== p.id))}>{t('sell.remove')}</button>
+          <div key={p.id} className="row between picked" style={landStyle(land)}>
+            <span><b>k.č. {p.broj}</b>{titleCase(p.ko_name)}, {fmtArea(p.area_m2)}</span>
+            <button className="link" onClick={() => setParcels(parcels.filter((x) => x.id !== p.id))}>{t('sell.remove')}</button>
           </div>
         ))}
         {kos.length > 0 && (
-          <ParcelFinder kos={kos} actionLabel={t('sell.add')} onPick={(h) => !parcels.some((p) => p.id === h.id) && setParcels([...parcels, h])} />
+          <ParcelFinder kos={kos} actionLabel={t('sell.add')} onPick={(h) => {
+            if (parcels.some((p) => p.id === h.id)) return;
+            setParcels([...parcels, h]);
+            if (!land) api<Parcel>(`/api/parcels/${h.id}`).then((p) => setLand((x) => x ?? suggestLand(p))).catch(() => {});
+          }} />
         )}
       </section>
 
       <form className="card" onSubmit={create}>
         <h3>{t('sell.step2')}</h3>
-        <span className="label">{t('sell.kind')}</span>
-        <div className="tabs">
-          {(['zemljiste', 'kuca'] as const).map((k) => (
-            <button type="button" key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{t(`sell.kind.${k}`)}</button>
-          ))}
-        </div>
+        <span className="label">{t('map.whichLand')}</span>
+        <LandPicker value={land} onPick={setLand} />
         <div className="field">
           <label htmlFor="quote">{t('sell.quote')}</label>
           <textarea id="quote" className="quote-input" maxLength={200} placeholder={t('sell.quotePh')} value={quote} onChange={(e) => setQuote(e.target.value)} />
@@ -110,9 +115,9 @@ export function NewListingScreen() {
         </div>
         <div className="field"><label htmlFor="title">{t('sell.titleLabel')}</label><input id="title" required minLength={3} maxLength={120} placeholder={t('sell.titlePh')} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
         <div className="field"><label htmlFor="desc">{t('sell.desc')}</label><textarea id="desc" maxLength={4000} placeholder={t('sell.descPh')} value={description} onChange={(e) => setDescription(e.target.value)} /></div>
-        <div className="field"><label htmlFor="price">{t('sell.price')}</label><input id="price" className="mono" required inputMode="numeric" placeholder="25000" value={price} onChange={(e) => setPrice(e.target.value)} /></div>
+        <div className="field"><label htmlFor="price">{t('sell.price')}</label><input id="price" required inputMode="numeric" placeholder="25000" value={price} onChange={(e) => setPrice(e.target.value)} /></div>
         {error && <div className="error">{error}</div>}
-        <button className="btn btn-primary btn-block" style={{ minHeight: 56 }} disabled={busy || parcels.length === 0}>{t('sell.create')}</button>
+        <button className="btn btn-block" disabled={busy || parcels.length === 0 || !land}>{t('sell.create')}</button>
       </form>
     </Page>
   );
@@ -134,14 +139,14 @@ function DocUpload({ listing, docType, onDone }: { listing: Listing; docType: 'o
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <div className="row between">
         <span style={{ fontWeight: 700 }}>{t(`listing.doc.${docType}`)}</span>
-        {have.length > 0 ? <span className="tag lime">✓ {t('listing.uploaded')}</span> : editable && (
+        {have.length > 0 ? <span className="tag">✓ {t('listing.uploaded')}</span> : editable && (
           <>
             <input ref={input} type="file" accept="application/pdf,image/*" className="sr-only" id={`f-${docType}`} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
-            <label htmlFor={`f-${docType}`} className="chip" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>{t('listing.upload')}</label>
+            <label htmlFor={`f-${docType}`} className="link">{t('listing.upload')}</label>
           </>
         )}
       </div>
-      {have.map((d) => <span key={d.id} className="hint mono ellipsis">{d.file_name}</span>)}
+      {have.map((d) => <span key={d.id} className="hint ellipsis">{d.file_name}</span>)}
       {error && <div className="error">{error}</div>}
     </div>
   );
@@ -163,24 +168,17 @@ export function ListingScreen() {
 
   return (
     <Page>
-      <Link to="/prodajem" className="muted" style={{ marginTop: 14, fontSize: 14 }}>← {t('sell.mine')}</Link>
-      <div className="row between" style={{ alignItems: 'flex-start' }}>
-        <h1 className="page-title" style={{ marginTop: 0 }}>{l.title}</h1>
-        <StatusTag l={l} />
-      </div>
-      <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-        <span className="price">{fmtEur(l.price_eur)}</span>
-        <span className={'tag ' + (l.is_live ? 'lime' : '')}>{l.is_live ? t('listing.live') : t('listing.notLive')}</span>
+      <div className="listing-head" style={landStyle(l.land_type)}>
+        <div className="row between"><Link to="/prodajem">← {t('sell.mine')}</Link><StatusTag l={l} /></div>
+        <h1>{l.title}</h1>
+        <div className="row between"><span className="price">{fmtEur(l.price_eur)}</span><span>{l.is_live ? t('listing.live') : t('listing.notLive')}</span></div>
       </div>
       {l.interest_count > 0 && <span className="hint"><Icon name="hand" size={15} /> {t('listing.interest', { n: l.interest_count })}</span>}
       {l.status === 'approved' && <ActiveCard l={l} onConfirm={() => act('/confirm')} />}
       {['draft', 'rejected', 'approved', 'paused'].includes(l.status) && <PriceCard l={l} onSave={(p) => act('', { priceEur: p }, 'PATCH')} />}
-      <div className="list">
+      <div className="lines">
         {l.parcels.map((p) => (
-          <Link key={p.id} to={`/?cestica=${p.id}`} className="conv-item" style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <span><span className="mono">k.č. {p.broj}</span> · {p.ko_name}</span>
-            <span className="mono muted">{fmtArea(p.area_m2)}</span>
-          </Link>
+          <Link key={p.id} to={`/?cestica=${p.id}`}><Icon name="map" /><span className="grow">k.č. {p.broj}, {titleCase(p.ko_name)}</span><b>{fmtArea(p.area_m2)}</b></Link>
         ))}
       </div>
       {error && <div className="error">{error}</div>}
@@ -198,12 +196,14 @@ export function ListingScreen() {
             <DocUpload listing={l} docType="zk_izvadak" onDone={setL} />
             <DocUpload listing={l} docType="punomoc" onDone={setL} />
             {['draft', 'rejected'].includes(l.status) && (
-              <button className="btn btn-primary btn-block" disabled={!hasDocs} onClick={() => act('/submit')}>{t('listing.submit')}</button>
+              <button className="btn btn-block" disabled={!hasDocs} onClick={() => act('/submit')}>{t('listing.submit')}</button>
             )}
           </>
         )}
       </section>
 
+      <TextCard listing={l} onChange={setL} />
+      <SidesCard listing={l} onChange={setL} />
       <StoryCard listing={l} onChange={setL} />
       <TimelineCard listing={l} onChange={setL} />
 
@@ -213,29 +213,29 @@ export function ListingScreen() {
           <span>{t('listing.subText', { price: cfg.subscriptionPriceEur })}</span>
           {l.paid_until && new Date(l.paid_until) > new Date() ? (
             <>
-              <span className="tag lime" style={{ alignSelf: 'flex-start' }}>{t('listing.subActive', { date: fmtDate(l.paid_until) })}</span>
-              <button className="btn" onClick={() => act('/unsubscribe')}>{t('listing.subCancel')}</button>
+              <span className="tag">{t('listing.subActive', { date: fmtDate(l.paid_until) })}</span>
+              <button className="btn alt" onClick={() => act('/unsubscribe')}>{t('listing.subCancel')}</button>
             </>
           ) : l.status !== 'sold' && (
             <>
-              <button className="btn btn-lime btn-block" onClick={() => act('/subscribe')}>{t('listing.subStart')} · {cfg.subscriptionPriceEur} €</button>
+              <button className="btn btn-block" onClick={() => act('/subscribe')}>{t('listing.subStart')} · {cfg.subscriptionPriceEur} €</button>
               <span className="hint">{t('listing.subTest')}</span>
             </>
           )}
         </section>
       ) : (
-        <section className="card olive">
+        <section className="card quiet">
           <h3>{t('listing.freeTitle')}</h3>
-          <span style={{ fontSize: 14, lineHeight: 1.45 }}>{t('listing.freeText')}</span>
+          <span>{t('listing.freeText')}</span>
         </section>
       )}
 
       {['approved', 'paused'].includes(l.status) && (
         <div className="row" style={{ flexWrap: 'wrap' }}>
           {l.status === 'approved'
-            ? <button className="btn" onClick={() => act('', { status: 'paused' }, 'PATCH')}>{t('listing.pause')}</button>
+            ? <button className="btn alt" onClick={() => act('', { status: 'paused' }, 'PATCH')}>{t('listing.pause')}</button>
             : <button className="btn" onClick={() => act('', { status: 'approved' }, 'PATCH')}>{t('listing.resume')}</button>}
-          <button className="btn" onClick={() => act('', { status: 'sold' }, 'PATCH')}>{t('listing.sold')}</button>
+          <button className="btn alt" onClick={() => act('', { status: 'sold' }, 'PATCH')}>{t('listing.sold')}</button>
         </div>
       )}
     </Page>
@@ -243,7 +243,7 @@ export function ListingScreen() {
 }
 
 
-/** Priča zemljice: vlasnikova rečenica, fotografija u obliku čestice i bilješke nacrtane po čestici. */
+/** Priča zemljice: vlasnikova rečenica, fotografije i bilješke nacrtane po čestici. */
 function StoryCard({ listing: l, onChange }: { listing: Listing; onChange: (l: Listing) => void }) {
   const t = useT();
   const [quote, setQuote] = useState(l.owner_quote ?? '');
@@ -276,7 +276,7 @@ function StoryCard({ listing: l, onChange }: { listing: Listing; onChange: (l: L
         <textarea id="q" className="quote-input" maxLength={200} placeholder={t('sell.quotePh')} value={quote} onChange={(e) => { setQuote(e.target.value); setSaved(false); }} />
         <div className="row between">
           <span className="hint">{t('sell.quoteHint')}</span>
-          <button className="chip" disabled={quote === (l.owner_quote ?? '')} onClick={async () => { if (await patch({ ownerQuote: quote })) setSaved(true); }}>
+          <button className="link" disabled={quote === (l.owner_quote ?? '')} onClick={async () => { if (await patch({ ownerQuote: quote })) setSaved(true); }}>
             {saved ? t('listing.saved') : t('listing.save')}
           </button>
         </div>
@@ -301,18 +301,18 @@ function StoryCard({ listing: l, onChange }: { listing: Listing; onChange: (l: L
         </div>
       </div>
       <div className="sketch">
-        <div className="shape"><ParcelShape geometry={l.geometry} notes={l.notes} /></div>
+        <div className="shape"><ParcelShape geometry={l.geometry} type={l.land_type} notes={l.notes} /></div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
-          <b style={{ fontSize: 15 }}>{t('parcel.sketch')}</b>
-          <span className="hint" style={{ color: 'var(--night)' }}>{t('listing.drawHint')}</span>
+          <b>{t('parcel.sketch')}</b>
+          <span className="hint">{t('listing.drawHint')}</span>
         </div>
       </div>
-      <button className="btn btn-night btn-block" onClick={() => setDrawing(true)}>
+      <button className="btn btn-block" onClick={() => setDrawing(true)}>
         <Icon name="pen" size={18} />{t('listing.draw')}{l.notes.length ? ` · ${t('listing.drawCount', { n: l.notes.length })}` : ''}
       </button>
       {error && <div className="error">{error}</div>}
       {drawing && (
-        <NotesEditor geometry={l.geometry} initial={l.notes} onClose={() => setDrawing(false)}
+        <NotesEditor geometry={l.geometry} type={l.land_type} initial={l.notes} onClose={() => setDrawing(false)}
           onSave={async (notes) => { if (await patch({ notes })) setDrawing(false); }} />
       )}
     </section>
@@ -326,13 +326,13 @@ function ActiveCard({ l, onConfirm }: { l: Listing; onConfirm: () => void }) {
   const days = l.confirm_days || 30;
   const left = l.confirmed_at ? Math.max(0, days - Math.floor((Date.now() - Date.parse(l.confirmed_at)) / 86400000)) : 0;
   return (
-    <section className={'card active-card' + (left <= 7 ? ' warn' : '')}>
+    <section className={'card' + (left <= 7 ? ' warn' : ' quiet')}>
       <h3>{t('listing.activeTitle')}</h3>
-      <span style={{ fontSize: 14, lineHeight: 1.45 }}>{left === 0 ? t('listing.activeExpired', { n: days }) : t('listing.activeText', { n: days })}</span>
+      <span>{left === 0 ? t('listing.activeExpired', { n: days }) : t('listing.activeText', { n: days })}</span>
       {done ? <b>{t('listing.activeDone', { n: days })}</b> : (
         <>
           {left > 0 && <b>{t('listing.activeLeft', { n: left })}</b>}
-          <button className="btn btn-night btn-block press" onClick={() => { onConfirm(); setDone(true); }}><Icon name="check" size={18} /> {t('listing.activeConfirm')}</button>
+          <button className="btn btn-block" onClick={() => { onConfirm(); setDone(true); }}><Icon name="check" size={18} /> {t('listing.activeConfirm')}</button>
         </>
       )}
     </section>
@@ -352,7 +352,7 @@ function PriceCard({ l, onSave }: { l: Listing; onSave: (p: number) => void }) {
           <label htmlFor="price" className="sr-only">{t('sell.price')}</label>
           <input id="price" inputMode="numeric" value={v} onChange={(e) => setV(e.target.value.replace(/\D/g, ''))} />
         </div>
-        <button className="btn btn-night" disabled={!(n >= 100) || n === l.price_eur} onClick={() => onSave(n)}>{t('listing.save')}</button>
+        <button className="btn" disabled={!(n >= 100) || n === l.price_eur} onClick={() => onSave(n)}>{t('listing.save')}</button>
       </div>
       <span className="hint">{n < 100 ? t('listing.priceMin') : t('listing.priceHint')}</span>
       {l.price_history.length > 1 && (
@@ -396,7 +396,7 @@ function TimelineCard({ listing: l, onChange }: { listing: Listing; onChange: (l
           </div>
         </div>
       ))}
-      {story.length < 6 && <button className="btn" onClick={() => setStory((s) => [...s, { year: '', text: '' }])}><Icon name="plus" size={18} /> {t('sell.storyAdd')}</button>}
+      {story.length < 6 && <button className="btn alt" onClick={() => setStory((s) => [...s, { year: '', text: '' }])}><Icon name="plus" size={18} /> {t('sell.storyAdd')}</button>}
       <span className="label" style={{ marginTop: 6 }}>{t('sell.dayTitle')}</span>
       <span className="hint">{t('sell.dayHint')}</span>
       {(['morning', 'noon', 'evening'] as const).map((k) => (
@@ -406,7 +406,67 @@ function TimelineCard({ listing: l, onChange }: { listing: Listing; onChange: (l
         </div>
       ))}
       {error && <div className="error">{error}</div>}
-      <button className="btn btn-night btn-block" onClick={save}>{saved ? t('listing.saved') : t('listing.save')}</button>
+      <button className="btn btn-block" onClick={save}>{saved ? t('listing.saved') : t('listing.save')}</button>
+    </section>
+  );
+}
+
+/** Naslov, opis i vrsta zemlje (brza objava s karte naslov složi sama, pa ga vlasnik ovdje popravi). */
+function TextCard({ listing: l, onChange }: { listing: Listing; onChange: (l: Listing) => void }) {
+  const t = useT();
+  const [title, setTitle] = useState(l.title);
+  const [description, setDescription] = useState(l.description);
+  const [land, setLand] = useState<LandType>(l.land_type);
+  const [error, setError] = useState<string | null>(null);
+  const same = title === l.title && description === l.description && land === l.land_type;
+  const save = async () => {
+    setError(null);
+    try { onChange(await api<Listing>(`/api/listings/${l.id}`, { method: 'PATCH', body: { title, description, landType: land } })); } catch (e: any) { setError(e.message); }
+  };
+  return (
+    <section className="card">
+      <h3>{t('listing.textTitle')}</h3>
+      <div className="field"><label htmlFor="lt">{t('sell.titleLabel')}</label><input id="lt" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
+      <div className="field"><label htmlFor="ld">{t('sell.desc')}</label><textarea id="ld" maxLength={4000} placeholder={t('sell.descPh')} value={description} onChange={(e) => setDescription(e.target.value)} /></div>
+      <LandPicker value={land} onPick={setLand} />
+      {error && <div className="error">{error}</div>}
+      <button className="btn btn-block" disabled={same || title.trim().length < 3} onClick={save}>{t('listing.save')}</button>
+    </section>
+  );
+}
+
+/** "Obiđi među": vlasnik opisuje svaku stranu, a skica pokazuje o kojoj je riječ. */
+function SidesCard({ listing: l, onChange }: { listing: Listing; onChange: (l: Listing) => void }) {
+  const t = useT();
+  const { rings } = plan(l.geometry);
+  const sides = rings.length ? sidesOf(rings[0]) : [];
+  const [text, setText] = useState(() => sides.map((_, i) => noteFor(l.sides, sides, i)));
+  const [at, setAt] = useState(0);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!sides.length) return null;
+  const [a, b, c, d] = box(rings[0]), m = Math.max(c - a, d - b), p = m * 0.06;
+  const save = async () => {
+    setError(null);
+    try { onChange(await api<Listing>(`/api/listings/${l.id}`, { method: 'PATCH', body: { sides: sides.map((s, i) => ({ dir: s.dir, text: text[i].trim() })) } })); setSaved(true); } catch (e: any) { setError(e.message); }
+  };
+  return (
+    <section className="card">
+      <h3>{t('listing.sidesTitle')}</h3>
+      <span className="hint">{t('listing.sidesHint')}</span>
+      <svg className="sides-plan" viewBox={`${r1(a - p)} ${r1(b - p)} ${r1(c - a + 2 * p)} ${r1(d - b + 2 * p)}`} aria-hidden="true">
+        <path d={ringsPath(rings)} fill={brand.land[l.land_type].color} fillRule="evenodd" />
+        <path d={pathOf(sides[at].pts, false)} fill="none" stroke={brand.colors.ink} strokeWidth={m / 32} strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      {sides.map((s, i) => (
+        <div key={i} className="field">
+          <label htmlFor={`sd${i}`}>{t('walk.side', { dir: t(`dir.${s.dir}` as MessageKey), n: s.len })}</label>
+          <input id={`sd${i}`} maxLength={200} placeholder={t(`listing.sidesPh.${i}` as MessageKey)} value={text[i]} onFocus={() => setAt(i)}
+            onChange={(e) => { setSaved(false); setText(text.map((x, j) => (j === i ? e.target.value : x))); }} />
+        </div>
+      ))}
+      {error && <div className="error">{error}</div>}
+      <button className="btn btn-block" onClick={save}>{saved ? t('listing.saved') : t('listing.save')}</button>
     </section>
   );
 }

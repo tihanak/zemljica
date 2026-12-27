@@ -1,14 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fmtArea, fmtEur, useT } from '../i18n';
-import { api, photoUrl, type Parcel } from '../lib/api';
-import { ago, shareListing } from '../lib/share';
+import { api, type Listing, type Parcel } from '../lib/api';
+import { landStyle, landTypeFor, LAND_TYPES, type LandType } from '../lib/land';
 import { useSession } from '../lib/session';
 import { Icon } from '../components/Icon';
-import { Rich } from '../components/Rich';
-import { ParcelShape } from '../components/ParcelShape';
-import { StoryLine } from '../components/Story';
-import { brand } from '../brand';
 
 export const titleCase = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 
@@ -28,112 +24,133 @@ export function useFavorite(parcelId: number) {
   return { saved, toggle, setSaved };
 }
 
-/** Donja kartica (Z-Karta): rečenica vlasnika prva, oblik čestice, cijena i "Upoznaj zemljicu". */
-export function ParcelSheet({ parcel: p, onClose, onMeet, onSell, onChange }: { parcel: Parcel; onClose: () => void; onMeet: () => void; onSell: () => void; onChange: (p: Parcel) => void }) {
+/** Ploha u boji zemlje s nepravilnim gornjim rubom, kao međa. */
+function Sheet({ type, label, onClose, extra, children }: { type?: LandType; label: string; onClose: () => void; extra?: ReactNode; children: ReactNode }) {
+  const t = useT();
+  return (
+    <section className="sheet" style={landStyle(type)} aria-label={label}>
+      <svg className="sheet-edge" viewBox="0 0 390 44" preserveAspectRatio="none" aria-hidden="true"><path d="M0 45V22L118 6l146 20L390 2v43Z" fill="var(--c)" /></svg>
+      <div className="sheet-in">
+        <div className="sheet-tools">{extra}<button className="ib" aria-label={t('parcel.close')} onClick={onClose}><Icon name="close" /></button></div>
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function FollowButton({ parcelId }: { parcelId: number }) {
+  const t = useT();
+  const { saved, toggle } = useFavorite(parcelId);
+  const label = saved ? t('parcel.following') : t('parcel.follow');
+  return <button className={'ib' + (saved ? ' on' : '')} aria-label={label} title={label} aria-pressed={saved} onClick={toggle}><Icon name="bookmark" /></button>;
+}
+
+/** Dodirnuta čestica: na prodaju (u boji zemlje) ili ne (bijelo). */
+export function ParcelSheet({ parcel: p, onClose, onOpen, onSell, onChange }: {
+  parcel: Parcel; onClose: () => void; onOpen: (step: 'view' | 'walk') => void; onSell: () => void; onChange: (p: Parcel) => void;
+}) {
   const t = useT();
   const nav = useNavigate();
   const { me } = useSession();
-  const l = p.listing;
   const [busy, setBusy] = useState(false);
+  const l = p.listing;
+
+  if (l) {
+    const first = l.owner_name.split(' ')[0];
+    const area = l.parcels.reduce((s, x) => s + x.area_m2, 0);
+    const was = l.price_history.length > 1 && l.price_history[0].price_eur > l.price_eur ? l.price_history[0].price_eur : null;
+    return (
+      <Sheet type={l.land_type} label={l.title} onClose={onClose} extra={<FollowButton parcelId={p.id} />}>
+        <div className="price">{fmtEur(l.price_eur)}</div>
+        <p className="line">{t('parcel.line', { land: t(`land.${l.land_type}`), area: fmtArea(area), name: first })}{was && <>, <s>{t('parcel.priceWas', { price: fmtEur(was) })}</s></>}</p>
+        <p className="say">{l.owner_quote ? `„${l.owner_quote}”` : l.title}</p>
+        <div className="row pair">
+          <button className="btn" onClick={() => onOpen('walk')}>{t('walk.title')}</button>
+          <button className="btn alt" onClick={() => onOpen('view')}>{t('parcel.full')}</button>
+        </div>
+      </Sheet>
+    );
+  }
+
   const interest = async () => {
     if (!me) { nav('/profil?next=/'); return; }
     setBusy(true);
     try { onChange(await api<Parcel>(`/api/parcels/${p.id}/interest`, { method: p.i_am_interested ? 'DELETE' : 'PUT' })); } finally { setBusy(false); }
   };
-  const hist = l?.price_history ?? [];
-  const was = hist.length > 1 && hist[0].price_eur > (l?.price_eur ?? 0) ? hist[0].price_eur : null;
-  const { saved, toggle } = useFavorite(p.id);
-  const use = p.land_use.length ? titleCase(p.land_use[0].name) : null;
-  const area = l ? l.parcels.reduce((s, x) => s + x.area_m2, 0) : p.area_m2;
-  const first = l?.owner_name.split(' ')[0] ?? '';
-
+  const facts = [p.land_use[0] && titleCase(p.land_use[0].name), p.buildings[0] && titleCase(p.buildings[0]), `K.O. ${titleCase(p.ko_name)}`].filter(Boolean).join(', ');
   return (
-    <section className="sheet" aria-label={`${t('parcel.kc')} ${p.broj}`}>
-      <div className="grab" />
-      <div className="row between" style={{ alignItems: 'flex-start' }}>
-        <span className="who">
-          {l ? <Rich text={t('parcel.sells', { name: first })} /> : <>{t('parcel.notForSale')} · K.O. {titleCase(p.ko_name)}</>}
-        </span>
-        <div className="row" style={{ gap: 6 }}>
-          {l && (
-            <button className="round-btn white" style={{ width: 38, height: 38, boxShadow: 'none', background: brand.colors.paper }} aria-label={t('parcel.share')}
-              onClick={() => shareListing(l, l.parcels.map((x) => x.broj).join(', '), titleCase(p.ko_name), t)}>
-              <Icon name="share" size={18} />
-            </button>
-          )}
-          <button className="round-btn white" style={{ width: 38, height: 38, boxShadow: 'none', background: saved ? brand.colors.ember : brand.colors.paper }}
-            aria-label={saved ? t('parcel.following') : t('parcel.follow')} title={saved ? t('parcel.following') : t('parcel.follow')} aria-pressed={saved} onClick={toggle}>
-            <Icon name="bookmark" size={18} />
-          </button>
-          <button className="round-btn white" style={{ width: 38, height: 38, boxShadow: 'none', background: brand.colors.paper }} aria-label={t('parcel.close')} onClick={onClose}>
-            <Icon name="close" size={18} width={2.5} />
-          </button>
-        </div>
-      </div>
-
-      <div className="row" style={{ gap: 14, alignItems: 'center' }}>
-        {l && l.photos.length > 0 ? (
-          <button className="thumb-photo" onClick={onMeet} aria-label={t('parcel.photos', { n: l.photos.length })}>
-            <img src={photoUrl(l.id, l.photos[0])} alt="" />
-            <span className="n" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}><Icon name="camera" size={12} />{l.photos.length}</span>
-          </button>
-        ) : (
-          <div style={{ width: 104, height: 96, flex: 'none', cursor: l ? 'pointer' : undefined }} onClick={l ? onMeet : undefined}>
-            <ParcelShape geometry={l?.geometry ?? p.geometry} glow={!!l} />
-          </div>
-        )}
-        <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {l ? (
-            <p className="quote">„{l.owner_quote || l.title}”</p>
-          ) : (
-            <p className="quote" style={{ fontSize: 17, fontWeight: 700 }}>{t('parcel.notForSaleText')}</p>
-          )}
-        </div>
-      </div>
-
-      {l && <StoryLine story={l.story} />}
-
-      <div className="row wrap" style={{ gap: 6 }}>
-        <span className="pill night mono">{t('parcel.kc')} {p.broj}{l && l.parcels.length > 1 ? ` +${l.parcels.length - 1}` : ''}</span>
-        <span className="pill mono">{fmtArea(area)}</span>
-        {use && <span className="pill sea">{use}</span>}
-        {!l && p.buildings.length > 0 && <span className="pill">{titleCase(p.buildings[0])}</span>}
-        {p.offline && <span className="pill night">{t('parcel.offline')}</span>}
-        {l && <span className="pill peach">{l.kind === 'kuca' ? t('sell.kind.kuca') : t('sell.kind.zemljiste')}</span>}
-      </div>
-
-      {l && l.notes.length > 0 && (
-        <button className="hand" onClick={onMeet} style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', fontSize: 22, color: brand.colors.emberDeep }}>
-          {t('parcel.notes', { n: l.notes.length })}
-        </button>
-      )}
-
-      {l ? (
-        <div className="row between" style={{ gap: 10 }}>
-          <span style={{ display: 'flex', flexDirection: 'column' }}>
-            <span className="price">{fmtEur(l.price_eur)}</span>
-            {was && <span className="was" title={t('parcel.priceDropped', { when: ago(hist[hist.length - 1].changed_at, t) })}>↓ {t('parcel.priceWas', { price: fmtEur(was) })}</span>}
-          </span>
-          <button className="btn btn-ember press" style={{ minHeight: 54, flex: 1, maxWidth: 240 }} onClick={onMeet}>{t('parcel.meet')} →</button>
-        </div>
-      ) : (
+    <Sheet label={t('parcel.lineOwn', { broj: p.broj, area: fmtArea(p.area_m2) })} onClose={onClose} extra={!p.offline && <FollowButton parcelId={p.id} />}>
+      <h1>{t('map.notForSale')}</h1>
+      <p className="line">{t('parcel.lineOwn', { broj: p.broj, area: fmtArea(p.area_m2) })}<br />{facts}</p>
+      {p.offline ? <p className="hint">{t('parcel.offline')}</p> : (
         <>
-          {!p.offline && (
-            <div className="interest">
-              <button className={'btn btn-block ' + (p.i_am_interested ? 'btn-light on' : 'btn-ember')} onClick={interest} disabled={busy} aria-pressed={p.i_am_interested}>
-                <Icon name="hand" size={20} /> {p.i_am_interested ? t('parcel.interested') : t('parcel.interest')}
-              </button>
-              <span className="hint">{p.interest_count > 0 && <b>{t('parcel.interestCount', { n: p.interest_count })}. </b>}{t('parcel.interestHint')}</span>
-            </div>
-          )}
-          <button className="btn btn-night btn-block" onClick={onSell}>{t('parcel.ownerCta')}</button>
+          <div className="row pair">
+            <button className="btn" onClick={onSell}>{t('parcel.ownerCta')}</button>
+            <button className="btn alt" onClick={interest} disabled={busy} aria-pressed={p.i_am_interested}>{p.i_am_interested ? t('parcel.interested') : t('parcel.interest')}</button>
+          </div>
+          <p className="hint">{p.interest_count > 0 && <b>{t('parcel.interestCount', { n: p.interest_count })}. </b>}{t('parcel.interestHint')}</p>
         </>
       )}
-
-      <div className="row between wrap" style={{ fontSize: 12, color: brand.colors.muted }}>
-        {l ? <span>{t('parcel.noAgency')}</span> : <span>K.O. {p.ko_name} · {p.ko_id}</span>}
-        <a href="https://oss.uredjenazemlja.hr/" target="_blank" rel="noreferrer">{t('parcel.official')} ↗</a>
-      </div>
-    </section>
+      <a className="hint" href="https://oss.uredjenazemlja.hr/" target="_blank" rel="noreferrer">{t('parcel.official')}</a>
+    </Sheet>
   );
 }
+
+/** Pločice za odabir vrste zemlje. */
+export function LandPicker({ value, onPick }: { value?: LandType | null; onPick: (l: LandType) => void }) {
+  const t = useT();
+  return (
+    <div className="swatches" role="group" aria-label={t('land.pick')}>
+      {LAND_TYPES.map((k) => <button type="button" key={k} style={landStyle(k)} aria-pressed={value === k} onClick={() => onPick(k)}>{t(`land.${k}`)}</button>)}
+    </div>
+  );
+}
+
+/** Prodajem: oboji svoju česticu, upiši cijenu i nastavi na provjeru vlasništva. */
+export function PaintSheet({ parcel: p, type, onPaint, onClose }: { parcel: Parcel; type: LandType | null; onPaint: (l: LandType | null) => void; onClose: () => void }) {
+  const t = useT();
+  const nav = useNavigate();
+  const [price, setPrice] = useState('');
+  const [quote, setQuote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const line = t('parcel.lineOwn', { broj: p.broj, area: fmtArea(p.area_m2) });
+
+  if (!type) {
+    return (
+      <Sheet label={line} onClose={onClose}>
+        <h1>{t('map.whichLand')}</h1>
+        <p className="line">{line}</p>
+        <LandPicker onPick={onPaint} />
+      </Sheet>
+    );
+  }
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try {
+      const l = await api<Listing>('/api/listings', { body: {
+        kind: type === 'kuca' ? 'kuca' : 'zemljiste', landType: type, title: `${t(`land.${type}`)}, ${fmtArea(p.area_m2)}`,
+        priceEur: Number(price), ownerQuote: quote.trim() || undefined, parcelIds: [p.id],
+      } });
+      nav(`/prodajem/${l.id}`);
+    } catch (err: any) { setError(err.message); setBusy(false); }
+  };
+  return (
+    <Sheet type={type} label={line} onClose={() => onPaint(null)}>
+      <h1>{t('map.howMuch')}</h1>
+      <p className="line">{t(`land.${type}`)}, {line.charAt(0).toLowerCase() + line.slice(1)}</p>
+      <form className="paint-form" onSubmit={create}>
+        <div className="field"><label htmlFor="pp">{t('map.priceLabel')}</label>
+          <input id="pp" required inputMode="numeric" autoComplete="off" value={price && Number(price).toLocaleString('hr-HR')} onChange={(e) => setPrice(e.target.value.replace(/\D/g, '').slice(0, 9))} /></div>
+        <div className="field"><label htmlFor="pq">{t('map.quoteLabel')}</label>
+          <input id="pq" maxLength={200} value={quote} placeholder={t('sell.quotePh')} onChange={(e) => setQuote(e.target.value)} /></div>
+        {error && <div className="error" role="alert">{error}</div>}
+        <button className="btn btn-block" disabled={busy || Number(price) < 100}>{t('map.create')}</button>
+      </form>
+    </Sheet>
+  );
+}
+
+/** Prijedlog vrste iz katastra (za obrazac s brojem čestice). */
+export const suggestLand = (p: Parcel): LandType => landTypeFor(p.buildings.includes('KUĆA') ? 'kuca' : 'zemljiste', p.land_use[0]?.name);

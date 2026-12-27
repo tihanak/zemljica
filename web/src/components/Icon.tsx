@@ -25,7 +25,7 @@ const paths: Record<string, string> = {
   camera: 'M4 7h4l2-3h4l2 3h4v12H4zM12 10a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z',
 };
 
-export function Icon({ name, size = 22, stroke = 'currentColor', width = 2 }: { name: keyof typeof paths | string; size?: number; stroke?: string; width?: number }) {
+export function Icon({ name, size = 22, stroke = 'currentColor', width = 2.2 }: { name: keyof typeof paths | string; size?: number; stroke?: string; width?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={paths[name]} />

@@ -20,7 +20,7 @@ export default defineConfig({
         short_name: brand.name,
         description: brand.tagline,
         lang: 'hr',
-        theme_color: brand.colors.night,
+        theme_color: brand.colors.pine,
         background_color: brand.colors.white,
         display: 'standalone',
         orientation: 'portrait',
@@ -31,6 +31,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        globPatterns: ['**/*.{js,mjs,css,html,svg,woff2}'],
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallbackDenylist: [/^\/api/, /^\/tiles/],
         runtimeCaching: [
           // podloga i katastarske pločice ostaju u predmemoriji za slab signal na terenu

@@ -6,7 +6,7 @@ Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš č
 
 **Pokrivenost:** uvoz radi za cijelu Hrvatsku (svih ~3.500 katastarskih općina iz DGU ATOM servisa). Za lokalni razvoj dovoljna su 4 k.o. oko Varaždina.
 
-> Dizajn „Zemljica · spojeno": noć + žar, rukom zaokružena čestica, vlasnikova rečenica prva, bilješke vlasnika nacrtane po čestici, galerija cijelih fotografija. Ime, boje i fontovi su na jednom mjestu ([`web/src/brand.ts`](web/src/brand.ts) i ikone u `web/public/`), a tekstovi sučelja u [`web/src/i18n/`](web/src/i18n/) (hrvatski + engleski), pa se izgled i jezik mogu promijeniti bez diranja ostatka koda.
+> Dizajn „Polja": boja govori kakva je zemlja (maslinik, voćnjak, vinograd, oranica, livada, šuma, kuća), a oglas i razgovor preuzimaju boju svoje zemlje. Kupac u „Obiđi među" hoda granicom čestice, a vlasnik uz svaku stranu napiše što je ondje; strane svijeta i duljine računaju se iz katastra. Spremljene zemljice prikazuju se u istom mjerilu. Ime, boje zemlje i fontovi su u [`web/src/brand.ts`](web/src/brand.ts) i [`web/src/styles.css`](web/src/styles.css), ikone u `web/public/`, a tekstovi sučelja u [`web/src/i18n/`](web/src/i18n/) (hrvatski + engleski). Prethodni dizajn „Zemljica 2" sačuvan je u povijesti grane `mvp-varazdin`.
 
 ## Što radi (MVP)
 
@@ -19,6 +19,7 @@ Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš č
 | Provjera vlasništva: učitavanje osobne i ZK izvatka, ručna provjera u adminu | gotovo (ručno) |
 | Vlasnikova rečenica, bilješke nacrtane prstom po obliku čestice | gotovo |
 | Galerija fotografija (do 10 u besplatnom oglasu), prikaz preko cijelog ekrana | gotovo (pohrana na disku poslužitelja) |
+| Vrsta zemlje uz oglas, filtar po vrsti na karti, „Obiđi među" s vlasnikovim opisima strana | gotovo |
 | Besplatan osnovni oglas | gotovo; pretplata ostaje u kodu, uključuje se s `SUBSCRIPTIONS_ENABLED=true` |
 | Spremljene čestice, HR/EN sučelje, rad kao instalirana aplikacija (PWA) | gotovo |
 | Obavijesti e-mailom | samo zapis u log |
@@ -91,7 +92,9 @@ api/   Node + Fastify + PostgreSQL/PostGIS
 web/   React + MapLibre GL + Vite PWA
   src/brand.ts              ime, boje, fontovi, početni prikaz karte, podloga
   src/i18n/                 tekstovi (hr, en)
-  src/screens/              Karta, Upoznaj zemljicu, Spremljeno, Prodajem, Poruke, Profil, Admin
+  src/lib/land.ts           vrste zemlje, strane čestice i njihove duljine
+  src/lib/saleLayer.ts      obojene čestice na prodaju i cijene na karti
+  src/screens/              Karta, Oglas, Spremljeno, Prodajem, Poruke, Profil, Admin
   src/lib/demo.ts           oponašanje API-ja za pregled (VITE_DEMO=1)
 ```
 
@@ -102,6 +105,7 @@ Oglas je javno vidljiv čim administrator potvrdi vlasništvo (pogled `live_list
 - **Katastar:** katastarski plan Državne geodetske uprave preuzet s ATOM servisa (`oss.uredjenazemlja.hr`). Ponovna uporaba je besplatna i dopuštena u komercijalne svrhe uz oznaku *„Sadrži podatke Državne geodetske uprave"* s nazivom i datumom podataka (Pravilnik NN 56/23, čl. 19). Oznaka se prikazuje na karti.
 - **GDPR:** uvoze se samo broj, površina i način uporabe čestice. Podaci o posjednicima se ne preuzimaju. Kupcima se prikazuje samo ime i inicijal prezimena vlasnika oglasa. Dokumenti za provjeru spremaju se izvan javnog weba i vidi ih samo administrator.
 - **Podloga karte:** OpenStreetMap pločice su dobre za razvoj. Za javno lansiranje treba vlastiti ili plaćeni izvor (npr. MapTiler) jer OSM ne dopušta veći promet; mijenja se u `brand.ts`.
+- **Pismo:** Sofia Sans i Sofia Sans Extra Condensed (SIL Open Font License 1.1), poslužuju se iz `web/public/fonts/`.
 
 ## Prije pilota
 

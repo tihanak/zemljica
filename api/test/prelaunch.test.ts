@@ -96,6 +96,34 @@ describe('prije lansiranja', () => {
     expect(s[0].matches).toBe(1);
   });
 
+  it('Polja: vrsta zemlje iz katastra, promjena vrste, opis međe i susjedi', async () => {
+    const live = async () => {
+      const [b] = await q<{ x: number; y: number }>(`SELECT ST_X(ST_Centroid(geom)) AS x, ST_Y(ST_Centroid(geom)) AS y FROM parcel WHERE id = ${P1}`);
+      const bbox = [b.x - 0.002, b.y - 0.002, b.x + 0.002, b.y + 0.002].join(',');
+      return { bbox, l: (await call('GET', `/api/listings/live?bbox=${bbox}`)).body.find((x: any) => x.id === listingId) };
+    };
+    expect((await live()).l).toMatchObject({ land_type: 'vinograd' });
+    expect((await live()).l.geometry.type).toMatch(/Polygon/);
+    const sides = [{ dir: 0, text: 'Ovuda se dolazi.' }, { dir: 4, text: '' }];
+    const p = await call('PATCH', `/api/listings/${listingId}`, owner, { landType: 'maslinik', sides });
+    expect(p.body).toMatchObject({ land_type: 'maslinik', kind: 'zemljiste', sides });
+    expect((await call('PATCH', `/api/listings/${listingId}`, owner, { landType: 'pustinja' })).status).toBe(400);
+    expect((await call('PATCH', `/api/listings/${listingId}`, owner, { priceEur: 25000 })).body).toMatchObject({ land_type: 'maslinik', sides });
+    expect((await call('GET', `/api/parcels/${P1}`)).body.listing).toMatchObject({ land_type: 'maslinik', sides });
+    await call('POST', '/api/searches', buyer, { name: 'Samo šume', landType: 'suma' });
+    await call('POST', '/api/searches', buyer, { name: 'Maslinici', landType: 'maslinik' });
+    const s = (await call('GET', '/api/searches', buyer)).body;
+    expect(s.find((x: any) => x.name === 'Samo šume').land_type).toBe('suma');
+    expect(s.find((x: any) => x.name === 'Maslinici').matches).toBeGreaterThan(0);
+    // maslinik i voćnjak dijele pločicu na karti, pa ih ista spremljena pretraga nalazi oboje
+    await call('PATCH', `/api/listings/${listingId}`, owner, { landType: 'vocnjak' });
+    expect((await call('GET', '/api/searches', buyer)).body.find((x: any) => x.name === 'Maslinici').matches).toBeGreaterThan(0);
+    await call('PATCH', `/api/listings/${listingId}`, owner, { landType: 'maslinik' });
+    const { bbox } = await live();
+    expect((await call('GET', `/api/around?bbox=${bbox}`)).body.parcels.length).toBeGreaterThanOrEqual(2);
+    expect((await call('GET', '/api/around?bbox=13,42,19,46')).status).toBe(400);
+  });
+
   it('povijest cijene i obavijest o padu cijene pratiteljima', async () => {
     await call('PUT', `/api/favorites/${P1}`, buyer);
     expect((await call('PATCH', `/api/listings/${listingId}`, owner, { priceEur: 22000 })).status).toBe(200);
@@ -104,6 +132,9 @@ describe('prije lansiranja', () => {
     expect(p.listing.price_history.map((h: any) => h.price_eur)).toEqual([25000, 22000]);
     const n = (await call('GET', '/api/notifications', buyer)).body;
     expect(n.some((x: any) => x.kind === 'price_drop')).toBe(true);
+    const fav = (await call('GET', '/api/favorites', buyer)).body;
+    expect(fav[0]).toMatchObject({ price_eur: 22000, land_type: 'maslinik', owner_name: 'vl T.' });
+    expect(fav[0].geometry.type).toBe('MultiPolygon');
   });
 
   it('nepotvrđen oglas nestaje s karte nakon 30 dana, potvrda ga vraća', async () => {

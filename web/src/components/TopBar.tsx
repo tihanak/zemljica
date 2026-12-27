@@ -1,30 +1,31 @@
-import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { brand } from '../brand';
+import { useT } from '../i18n';
+import { Icon } from './Icon';
 
-export function Logo() {
+/** Znak: četiri čestice, svaka u boji svoje zemlje. */
+export function Mark({ size = 34 }: { size?: number }) {
+  const L = brand.land;
   return (
-    <span className="logo">
-      <svg width="24" height="22" viewBox="0 0 24 22" aria-hidden="true">
-        <polygon points="4,6 17,3 20,15 6,18" fill={brand.colors.ember} />
-        <path d="M2,9 C2,1 21,-1 22,8 C23,16 15,21 8,20 C2,19 0,13 3,8" fill="none" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" />
-      </svg>
-      {brand.name}<small>{brand.byline}</small>
-    </span>
+    <svg width={size} height={size} viewBox="0 0 34 34" aria-hidden="true">
+      <path fill={L.maslinik.color} d="M1 6 16 1l-2 14L3 18Z" />
+      <path fill={L.oranica.color} d="M18 1 33 5l-3 13-14-3Z" />
+      <path fill={L.kuca.color} d="M3 20l11-3 3 15-11-3Z" />
+      <path fill={brand.colors.sea} d="M16 17l14 3-3 11-8 2Z" />
+    </svg>
   );
 }
 
-/** Zaglavlje s logom kao u Zemljici 1. `below` je red ispod naslova, npr. Jutro / Podne / Večer na karti. */
-export function TopBar({ sub, right, below }: { sub?: ReactNode; right?: ReactNode; below?: ReactNode }) {
+/** Tamno zaglavlje s logom, tražilicom i profilom, isto na svim zaslonima. */
+export function TopBar() {
+  const t = useT();
   return (
     <header className="topbar">
-      <div className="topbar-row">
-        <div style={{ minWidth: 0 }}>
-          <Logo />
-          {sub && <div className="sub">{sub}</div>}
-        </div>
-        {right}
-      </div>
-      {below}
+      <Link to="/" className="logo" aria-label={`${brand.name} ${brand.byline}`}><Mark /><span>{brand.name}</span><small>{brand.byline}</small></Link>
+      <nav className="topbar-tools" aria-label={t('nav.tools')}>
+        <Link to="/?trazi=1" aria-label={t('map.search')}><Icon name="search" size={26} /></Link>
+        <Link to="/profil" aria-label={t('nav.profile')}><Icon name="user" size={26} /></Link>
+      </nav>
     </header>
   );
 }

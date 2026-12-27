@@ -15,19 +15,21 @@ import { AdminScreen } from './screens/AdminScreen';
 function BottomNav() {
   const t = useT();
   const { me } = useSession();
+  const loc = useLocation();
+  // biranje vlastite čestice događa se na karti, ali pripada kartici "Prodajem"
+  const selling = loc.pathname === '/' && new URLSearchParams(loc.search).has('prodajem');
   return (
     <nav className="bottomnav" aria-label="Glavni izbornik">
-      <NavLink to="/" end><Icon name="map" />{t('nav.map')}</NavLink>
+      <NavLink to="/" end className={({ isActive }) => (isActive && !selling ? 'active' : '')}><Icon name="map" />{t('nav.map')}</NavLink>
       <NavLink to="/spremljeno">
         <Icon name="bookmark" />{t('nav.saved')}
         {!!me?.notifications && <span className="badge" aria-label={`${me.notifications} novih obavijesti`}>{me.notifications}</span>}
       </NavLink>
-      <NavLink to="/prodajem"><Icon name="plus" width={2.5} />{t('nav.sell')}</NavLink>
+      <NavLink to="/prodajem" className={({ isActive }) => (isActive || selling ? 'active' : '')}><Icon name="plus" />{t('nav.sell')}</NavLink>
       <NavLink to="/poruke">
         <Icon name="chat" />{t('nav.messages')}
         {!!me?.unread && <span className="badge" aria-label={`${me.unread} nepročitano`}>{me.unread}</span>}
       </NavLink>
-      <NavLink to="/profil"><Icon name="user" />{t('nav.profile')}</NavLink>
     </nav>
   );
 }

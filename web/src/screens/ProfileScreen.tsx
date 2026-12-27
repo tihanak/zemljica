@@ -37,11 +37,11 @@ function AuthForm() {
   return (
     <>
     {DEMO && (
-      <section className="card olive">
-        <span className="hint" style={{ color: 'var(--night)' }}>{t('demo.loginHint')}</span>
-        <button type="button" className="btn btn-ember btn-block" onClick={() => quick('kupac@primjer.hr')}>{t('demo.asBuyer')}</button>
-        <button type="button" className="btn btn-night btn-block" onClick={() => quick('vlasnik1@primjer.hr')}>{t('demo.asOwner')}</button>
-        <button type="button" className="btn btn-block" onClick={() => quick('admin@primjer.hr')}>{t('demo.asAdmin')}</button>
+      <section className="card quiet">
+        <span className="hint">{t('demo.loginHint')}</span>
+        <button type="button" className="btn btn-block" onClick={() => quick('kupac@primjer.hr')}>{t('demo.asBuyer')}</button>
+        <button type="button" className="btn alt btn-block" onClick={() => quick('vlasnik1@primjer.hr')}>{t('demo.asOwner')}</button>
+        <button type="button" className="btn alt btn-block" onClick={() => quick('admin@primjer.hr')}>{t('demo.asAdmin')}</button>
       </section>
     )}
     <form className="card" onSubmit={submit}>
@@ -59,7 +59,7 @@ function AuthForm() {
       <div className="field"><label htmlFor="email">{t('auth.email')}</label><input id="email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
       <div className="field"><label htmlFor="pw">{t('auth.password')}</label><input id="pw" type="password" required minLength={mode === 'register' ? 8 : 1} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={(e) => setPassword(e.target.value)} /></div>
       {error && <div className="error">{error}</div>}
-      <button className="btn btn-primary btn-block" disabled={busy}>{mode === 'login' ? t('auth.submitLogin') : t('auth.submitRegister')}</button>
+      <button className="btn btn-block" disabled={busy}>{mode === 'login' ? t('auth.submitLogin') : t('auth.submitRegister')}</button>
     </form>
     </>
   );
@@ -70,17 +70,17 @@ export function ProfileScreen() {
   const { me, logout, loading } = useSession();
   const { lang, setLang } = useContext(LangContext);
   return (
-    <div className="page" style={{ padding: 0 }}>
+    <div className="page">
       <TopBar />
       <div className="page-inner">
         <h1 className="page-title">{me ? t('auth.hello', { name: me.display_name.split(' ')[0] }) : t('nav.profile')}</h1>
         {!loading && !me && <AuthForm />}
         {me && (
           <div className="card">
-            <span className="mono" style={{ fontSize: 13 }}>{me.email}</span>
-            {me.role === 'admin' && <Link className="btn btn-lime" to="/admin">{t('profile.admin')}</Link>}
-            <button className="btn" onClick={logout}>{t('auth.logout')}</button>
-            {DEMO && <button className="btn" onClick={async () => { (await import('../lib/demo')).resetDemo(); location.reload(); }}>{t('demo.reset')}</button>}
+            <span>{me.email}</span>
+            {me.role === 'admin' && <Link className="btn" to="/admin">{t('profile.admin')}</Link>}
+            <button className="btn alt" onClick={logout}>{t('auth.logout')}</button>
+            {DEMO && <button className="btn alt" onClick={async () => { (await import('../lib/demo')).resetDemo(); location.reload(); }}>{t('demo.reset')}</button>}
           </div>
         )}
         <div className="card">
@@ -92,7 +92,7 @@ export function ProfileScreen() {
         </div>
         <div className="card">
           <h3>{t('profile.about')}</h3>
-          <p style={{ margin: 0, fontSize: 14, lineHeight: 1.45 }}>{t('profile.aboutText')}</p>
+          <p>{t('profile.aboutText')}</p>
           <span className="hint">{t('map.attribution')}.</span>
         </div>
       </div>

@@ -20,9 +20,14 @@ export function useT() {
 
 export const fmtEur = (n: number, lang: Lang = 'hr') =>
   new Intl.NumberFormat(lang === 'hr' ? 'hr-HR' : 'en-GB', { maximumFractionDigits: 0 }).format(n) + ' €';
-export const fmtShortEur = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k €` : `${n} €`);
 export const fmtArea = (n: number) => new Intl.NumberFormat('hr-HR', { maximumFractionDigits: 0 }).format(n) + ' m²';
 export const fmtDate = (d: string | Date) => new Intl.DateTimeFormat('hr-HR', { day: 'numeric', month: 'numeric', year: 'numeric' }).format(new Date(d));
+
+/** Hrvatska množina: 1 igralište, 2 igrališta, 5 igrališta, 21 igralište. */
+export function plural<K>(n: number, one: K, few: K, many: K): K {
+  const d = n % 10, h = n % 100;
+  return d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 10 || h > 20) ? few : many;
+}
 
 /** Dativ imena za gumb "Javi se Ivani / Marku". Gruba pravila, dovoljno za imena. */
 export function dative(name: string, lang: Lang = 'hr'): string {
@@ -33,4 +38,10 @@ export function dative(name: string, lang: Lang = 'hr'): string {
   if (/e$/i.test(first)) return first.slice(0, -1) + 'i';
   if (/[bcčćdđfghjklmnprsštvzž]$/i.test(first)) return first + 'u';
   return first;
+}
+
+/** Tekst gumba "Javi se Ivani" / "Message Ivana". */
+export function useContactLabel() {
+  const { lang } = useContext(LangContext);
+  return (name: string) => translate(lang, 'parcel.contact', { name: dative(name, lang) });
 }

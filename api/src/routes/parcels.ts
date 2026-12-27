@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { q, one } from '../db.js';
 import { config } from '../config.js';
-import { notFound } from '../lib/errors.js';
+import { badRequest, notFound } from '../lib/errors.js';
 import { publicName, requireUser } from '../lib/auth.js';
 
 /** Prijavljeni korisnik ako je poslan token, inače nitko (javni pozivi). */
@@ -13,8 +13,8 @@ async function optionalUser(req: any): Promise<string | undefined> {
 /** Podaci o javnom oglasu na čestici (ako postoji). */
 const LISTING_FOR_PARCEL = `
   SELECT l.id, l.kind, l.title, l.description, l.price_eur, l.verified_at, u.display_name AS owner_name,
-         l.owner_quote, l.notes, l.story, l.day, l.confirmed_at, l.created_at,
-         (SELECT json_agg(json_build_object('price_eur', h.price_eur, 'changed_at', h.changed_at) ORDER BY h.changed_at) FROM listing_price h WHERE h.listing_id = l.id) AS price_history,
+         l.owner_quote, l.notes, l.story, l.day, l.land_type, l.sides, l.confirmed_at, l.created_at,
+         (SELECT coalesce(json_agg(json_build_object('price_eur', h.price_eur, 'changed_at', h.changed_at) ORDER BY h.changed_at), '[]') FROM listing_price h WHERE h.listing_id = l.id) AS price_history,
          (SELECT round(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM r.first_reply - r.first_msg) / 3600)::numeric, 1)
             FROM (SELECT min(m.created_at) FILTER (WHERE m.sender_id <> l2.owner_id) AS first_msg, min(m.created_at) FILTER (WHERE m.sender_id = l2.owner_id) AS first_reply
                   FROM conversation c JOIN listing l2 ON l2.id = c.listing_id JOIN message m ON m.conversation_id = c.id
@@ -116,20 +116,32 @@ export async function parcelRoutes(app: FastifyInstance) {
     return p;
   });
 
-  /** Javni oglasi u području karte (za oznake s cijenom). */
+  /** "Obiđi među": susjedne čestice i zgrade oko zemljice (samo obrisi, mali izrez). */
+  app.get('/api/around', async (req) => {
+    const { bbox } = z.object({ bbox: z.string().regex(/^-?[\d.]+(,-?[\d.]+){3}$/) }).parse(req.query);
+    const b = bbox.split(',').map(Number);
+    if (b[2] - b[0] > 0.05 || b[3] - b[1] > 0.05) throw badRequest('Područje je preveliko');
+    const outlines = (table: 'parcel' | 'building') =>
+      q<{ g: { type: string; coordinates: unknown } }>(`SELECT ST_AsGeoJSON(geom, 6)::json AS g FROM ${table} WHERE geom && ST_MakeEnvelope($1, $2, $3, $4, 4326) LIMIT 600`, b);
+    const [parcels, buildings] = await Promise.all([outlines('parcel'), outlines('building')]);
+    return { parcels: parcels.map((r) => r.g), buildings: buildings.map((r) => r.g) };
+  });
+
+  /** Javni oglasi u području karte (oblik, vrsta zemlje i cijena). */
   app.get('/api/listings/live', async (req) => {
     const { bbox } = z.object({ bbox: z.string().regex(/^-?[\d.]+(,-?[\d.]+){3}$/) }).parse(req.query);
     const [w, s, e, n] = bbox.split(',').map(Number);
     return q(
-      `SELECT l.id, l.kind, l.title, l.price_eur,
+      `SELECT l.id, l.kind, l.land_type, l.title, l.price_eur,
               ST_X(ST_PointOnSurface(ST_Union(p.geom))) AS lng, ST_Y(ST_PointOnSurface(ST_Union(p.geom))) AS lat,
               min(p.id) AS parcel_id, sum(p.area_m2) AS area_m2,
-              (array_agg(p.land_use->0->>'name' ORDER BY p.area_m2 DESC))[1] AS use, array_to_json(array_agg(p.id ORDER BY p.id)) AS parcel_ids
+              (array_agg(p.land_use->0->>'name' ORDER BY p.area_m2 DESC))[1] AS use, array_to_json(array_agg(p.id ORDER BY p.id)) AS parcel_ids,
+              ST_AsGeoJSON(ST_Union(p.geom), 6)::json AS geometry
        FROM live_listing l
        JOIN listing_parcel lp ON lp.listing_id = l.id
        JOIN parcel p ON p.id = lp.parcel_id
        WHERE p.geom && ST_MakeEnvelope($1, $2, $3, $4, 4326)
-       GROUP BY l.id, l.kind, l.title, l.price_eur
+       GROUP BY l.id, l.kind, l.land_type, l.title, l.price_eur
        LIMIT 500`,
       [w, s, e, n],
     );

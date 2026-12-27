@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fmtEur, useT } from '../i18n';
+import { landStyle } from '../lib/land';
 import { api, type Conversation, type ConversationSummary } from '../lib/api';
 import { useSession } from '../lib/session';
 import { RequireLogin } from '../components/RequireLogin';
@@ -14,32 +15,30 @@ function List() {
   const [items, setItems] = useState<ConversationSummary[] | null>(null);
   useEffect(() => { api<ConversationSummary[]>('/api/conversations').then(setItems).catch(() => setItems([])); }, []);
   return (
-    <div className="page-inner">
-      <h1 className="page-title">{t('messages.title')}</h1>
-      {items?.length === 0 && <p className="muted">{t('messages.empty')}</p>}
-      <div className="list">
+    <>
+      <div className="page-inner">
+        <h1 className="page-title">{t('messages.title')}</h1>
+        {items?.length === 0 && <p>{t('messages.empty')}</p>}
+      </div>
+      <div className="bands">
         {items?.map((c) => (
-          <Link key={c.id} to={`/poruke/${c.id}`} className={'conv-item' + (c.unread ? ' unread' : '')}>
-            <div className="row between">
-              <strong className="ellipsis">{c.other_name} <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}>· {c.i_am_owner ? t('messages.buyer') : t('messages.owner')}</span></strong>
-              <span className="mono muted" style={{ fontSize: 11 }}>{when(c.last_at)}</span>
-            </div>
-            <span className="mono" style={{ fontSize: 12 }}>k.č. {c.parcel_broj} · {c.listing_title} · {fmtEur(c.price_eur)}</span>
-            <span className="ellipsis" style={{ fontSize: 14, fontWeight: c.unread ? 700 : 400 }}>{c.last_body}</span>
-            {c.reply_due && (
-              <span className="due" style={{ alignSelf: 'flex-start' }}>
-                <Icon name="clock" size={13} />{Date.parse(c.reply_due) < Date.now() ? t('messages.replyLate') : t('messages.replyDue', { time: when(c.reply_due) })}
-              </span>
-            )}
+          <Link key={c.id} to={`/poruke/${c.id}`} className="band" style={landStyle(c.land_type)}>
+            <span className="grow">
+              <b>{c.other_name}{c.unread > 0 && <em aria-label={`${c.unread} nepročitano`}>{c.unread}</em>}</b>
+              <span className="ellipsis">{c.last_body}</span>
+              <small>{c.listing_title}, {fmtEur(c.price_eur)}</small>
+              {c.reply_due && <small><Icon name="clock" size={15} /> {Date.parse(c.reply_due) < Date.now() ? t('messages.replyLate') : t('messages.replyDue', { time: when(c.reply_due) })}</small>}
+            </span>
+            <small>{when(c.last_at)}</small>
           </Link>
         ))}
       </div>
-    </div>
+    </>
   );
 }
 
 export function MessagesScreen() {
-  return <div className="page" style={{ padding: 0 }}><TopBar /><RequireLogin><List /></RequireLogin></div>;
+  return <div className="page"><TopBar /><RequireLogin><List /></RequireLogin></div>;
 }
 
 function Thread() {
@@ -69,14 +68,13 @@ function Thread() {
   };
 
   return (
-    <div className="overlay" style={{ position: 'absolute' }}>
+    <div className="overlay chat" style={landStyle(conv?.land_type)}>
       <div className="overlay-head">
-        <button onClick={() => nav('/poruke')} aria-label={t('common.back')} className="round-btn soft"><Icon name="back" width={2.5} /></button>
+        <button onClick={() => nav('/poruke')} aria-label={t('common.back')} className="sq"><Icon name="back" /></button>
         {conv && (
           <div className="t">
-            <span className="k">{conv.listing_title} · {fmtEur(conv.price_eur)}</span>
-            <h2>{conv.other_name}</h2>
-            <span className="s">{conv.i_am_owner ? t('messages.buyer') : t('messages.owner')}</span>
+            <h1>{conv.other_name}</h1>
+            <span>{conv.i_am_owner ? t('messages.buyer') : t('messages.owner')}, {conv.listing_title}, {fmtEur(conv.price_eur)}</span>
           </div>
         )}
       </div>
@@ -85,7 +83,7 @@ function Thread() {
         {conv?.messages.map((m) => (
           <div key={m.id} className={'bubble' + (m.mine ? ' mine' : '')}>
             {m.body}
-            <span className="when">{m.mine ? t('messages.you') + ' · ' : ''}{when(m.created_at)}</span>
+            <span className="when">{when(m.created_at)}</span>
           </div>
         ))}
         <div ref={end} />
@@ -93,7 +91,7 @@ function Thread() {
       <form className="composer" onSubmit={send}>
         <label htmlFor="reply" className="sr-only">{t('messages.placeholder')}</label>
         <textarea id="reply" rows={1} placeholder={t('messages.placeholder')} value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} />
-        <button className="btn btn-ember">{t('messages.send')}</button>
+        <button className="btn">{t('messages.send')}</button>
       </form>
     </div>
   );
