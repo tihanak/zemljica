@@ -1,0 +1,131 @@
+/**
+ * Pametna pretraga (prema Ivanovom smart.js): opis idealne čestice običnim riječima, na hrvatskom ili engleskom,
+ * pretvara se u kriterije. "Blizu Varaždina, 800–1.500 m² do 50.000 €, ravna, južna strana, blizu škole".
+ */
+import type { LandType } from './land';
+
+export type PoiKind = 'school' | 'kindergarten' | 'shop' | 'pharmacy' | 'hospital' | 'junction';
+export interface Place { id: number; name: string; lng: number; lat: number }
+export interface Intent {
+  place?: Place;
+  radiusKm?: number;
+  driveMinutes?: number;
+  minArea?: number;
+  maxArea?: number;
+  maxPrice?: number;
+  landTypes?: LandType[];
+  built?: 'empty' | 'has';
+  maxSlope?: number;
+  aspect?: 'N' | 'E' | 'S' | 'W';
+  amenities?: Partial<Record<PoiKind, number>>;
+  listedOnly?: boolean;
+  sort?: 'best' | 'small' | 'large' | 'near' | 'cheap';
+}
+
+export const fold = (s: string) =>
+  s.toLowerCase().replace(/đ/g, 'd').replace(/²/g, '2').replace(/[–—−]/g, '-').normalize('NFD').replace(/\p{M}/gu, '');
+
+/** "1.500", "1 500", "1,5", "50k", "50 tisuća" → broj. */
+function num(raw: string, mult?: string) {
+  let s = raw.replace(/\s/g, '');
+  if (/^\d{1,3}([.,]\d{3})+$/.test(s)) s = s.replace(/[.,]/g, '');
+  else s = s.replace(',', '.');
+  let v = Number(s);
+  if (mult && /^(k|tis|tisuc|tisuca|tisuce|thousand|grand)$/.test(mult)) v *= 1000;
+  if (mult && /^(mil|mio|milijun|milijuna|million)$/.test(mult)) v *= 1e6;
+  return v;
+}
+const N = String.raw`(\d{1,3}(?:[ .,]\d{3})+|\d+(?:[.,]\d+)?)\s*(k|tis\w*|thousand|grand|mil\w*|mio)?`;
+const AREA_UNIT = String.raw`(m2|m\^2|kvadrat\w*|cetvorn\w*|sqm|ha|hektar\w*|jutr\w*)`;
+const MONEY_UNIT = String.raw`(€|eur\w*|e\b)`;
+const unitFactor = (u: string) => (/^(ha|hektar)/.test(u) ? 10000 : /^jutr/.test(u) ? 5755 : 1);
+
+const LAND: [RegExp, LandType][] = [
+  [/\boranic\w*|\bnjiv\w*|\barable/, 'oranica'], [/\blivad\w*|\bpasnjak\w*|\bmeadow/, 'livada'], [/\bsum\w*\b|\bforest|\bwood/, 'suma'],
+  [/\bvinograd\w*|\bvineyard/, 'vinograd'], [/\bvocnjak\w*|\borchard/, 'vocnjak'], [/\bmaslinik\w*|\bmaslin\w*|\bolive/, 'maslinik'],
+  [/\bkuc[aueomi]\b|\bkucom\b|\bhouse\b|\bvikendic\w*/, 'kuca'],
+];
+const AMENITY: [RegExp, PoiKind, number][] = [
+  [/\bskol\w*|\bschool/, 'school', 2], [/\bvrtic\w*|\bkindergarten/, 'kindergarten', 2], [/\btrgovin\w*|\bduca?n\w*|\bshop\b|\bsupermarket/, 'shop', 2],
+  [/\bljekarn\w*|\bpharmacy/, 'pharmacy', 3], [/\bbolnic\w*|\bhospital/, 'hospital', 15], [/\bautocest\w*|\bmotorway|\bhighway/, 'junction', 10],
+];
+const ASPECT: [RegExp, Intent['aspect']][] = [[/\bjuzn\w*|\bjug\w*|\bsouth/, 'S'], [/\bsjevern\w*|\bsjever\w*|\bnorth/, 'N'], [/\bistocn\w*|\bistok\w*|\beast/, 'E'], [/\bzapadn\w*|\bzapad\w*|\bwest/, 'W']];
+
+/** Mjesto u tekstu: naziv k.o. u bilo kojem padežu ("Varaždina", "u Biškupcu", "Varaždinske Toplice"). */
+function findPlace(text: string, places: Place[]): { place: Place; at: number } | undefined {
+  const words = text.split(/[^a-z0-9]+/).filter(Boolean);
+  let best: { place: Place; at: number; len: number } | undefined;
+  for (const p of places) {
+    const parts = fold(p.name).split(/[^a-z0-9]+/).filter(Boolean);
+    if (!parts.length || parts[0].length < 3) continue;
+    for (let i = 0; i + parts.length <= words.length; i++) {
+      const ok = parts.every((part, j) => {
+        const w = words[i + j];
+        if (w === part) return true;
+        // padeži: zajednički korijen bez zadnjeg slova ili dva (Biškupec → Biškupcu, Varaždin → Varaždina)
+        const stem = part.length > 5 ? part.slice(0, -2) : part.slice(0, -1);
+        return stem.length >= 4 && w.startsWith(stem) && w.length <= part.length + 3;
+      });
+      const len = parts.join(' ').length;
+      if (ok && (!best || len > best.len)) best = { place: p, at: text.indexOf(words[i]), len };
+    }
+  }
+  return best && { place: best.place, at: best.at };
+}
+
+export function parseIntent(raw: string, places: Place[]): Intent {
+  const t = ' ' + fold(raw) + ' ';
+  const out: Intent = {};
+
+  // površina: raspon, "preko", "do", "oko"
+  const range = t.match(new RegExp(String.raw`(?:od|between|izmedu)?\s*${N}\s*(?:-|do|to|and|i)\s*${N}\s*${AREA_UNIT}`));
+  if (range) {
+    const f = unitFactor(range[5]);
+    out.minArea = num(range[1], range[2]) * f; out.maxArea = num(range[3], range[4]) * f;
+  } else {
+    const one = t.match(new RegExp(String.raw`(preko|iznad|vise od|vece od|barem|najmanje|min\w*|over|at least|more than|do|ispod|manje od|najvise|max\w*|under|up to|oko|cca|otprilike|around|about)?\s*${N}\s*${AREA_UNIT}`));
+    if (one) {
+      const v = num(one[2], one[3]) * unitFactor(one[4]);
+      const w = one[1] ?? '';
+      if (/^(preko|iznad|vise|vece|barem|najmanje|min|over|at least|more)/.test(w)) out.minArea = v;
+      else if (/^(do|ispod|manje|najvise|max|under|up to)/.test(w)) out.maxArea = v;
+      else { out.minArea = Math.round(v * 0.8); out.maxArea = Math.round(v * 1.2); }
+    }
+  }
+  // cijena
+  const money = t.match(new RegExp(String.raw`(?:do|ispod|max\w*|najvise|budzet\w*|under|up to|below|budget)?\s*${N}\s*${MONEY_UNIT}`))
+    ?? t.match(new RegExp(String.raw`(?:budzet\w*|budget|cijena do|do)\s*${N}\s*(?:${MONEY_UNIT})?(?!\s*(?:m2|ha|km|min))`));
+  if (money && !(range && money.index === range.index)) out.maxPrice = num(money[1], money[2]);
+
+  const lands = LAND.filter(([re]) => re.test(t)).map(([, l]) => l);
+  if (lands.length) out.landTypes = [...new Set(lands)];
+  if (/\b(neizgraden\w*|prazn\w*|bez (kuce|objekt\w*|zgrad\w*|gradevin\w*)|vacant|empty|unbuilt)\b/.test(t)) out.built = 'empty';
+  else if (/\b(s|sa|with)( (postojec\w*|star\w*|mal\w*|kamen\w*|an?|old|existing))? (kucom|objektom|zgradom|vikendicom|house|building|cottage)\b|\brusevin\w*|\bruin/.test(t)) out.built = 'has';
+  if (/\b(ravn\w*|bez nagiba|flat|level)\b/.test(t)) out.maxSlope = 3;
+  else if (/\b(blag\w* (nagib|padin)\w*|gentle|slight slope)\b/.test(t)) out.maxSlope = 8;
+  for (const [re, a] of ASPECT) if (re.test(t)) { out.aspect = a; break; }
+  for (const [re, kind, km] of AMENITY) {
+    const m = t.match(new RegExp(String.raw`(?:${re.source})\w*\s*(?:do|unutar|within|<)?\s*(\d+(?:[.,]\d+)?)\s*km`)) ?? t.match(new RegExp(String.raw`(\d+(?:[.,]\d+)?)\s*km\s*(?:od|do|from|to)\s*(?:${re.source})`));
+    if (m || re.test(t)) (out.amenities ??= {})[kind] = m ? Number(m[1].replace(',', '.')) : km;
+  }
+  if (/\b(na prodaju|oglas\w*|for sale|listed)\b/.test(t)) out.listedOnly = true;
+  if (/\bnajvec\w*|\blargest|\bbiggest/.test(t)) out.sort = 'large';
+  else if (/\bnajmanj\w*|\bsmallest/.test(t)) out.sort = 'small';
+  else if (/\bnajjeftinij\w*|\bcheapest/.test(t)) out.sort = 'cheap';
+  else if (/\bnajbliz\w*|\bclosest|\bnearest/.test(t)) out.sort = 'near';
+
+  // mjesto, udaljenost i vrijeme vožnje
+  const found = findPlace(t, places);
+  if (found) {
+    out.place = found.place;
+    const before = t.slice(Math.max(0, found.at - 40), found.at);
+    const drive = before.match(/(\d+)\s*(min\w*|minuta|minutes)\s*(voznje|autom|drive|driving)?\s*(od|do|from|to)?\s*$/) ?? t.match(/(\d+)\s*(min\w*)\s*(voznje|autom|drive|driving)/);
+    const km = before.match(/(\d+(?:[.,]\d+)?)\s*km\s*(od|do|from|of|around|oko)?\s*$/) ?? t.match(/(?:u krugu od|krug\w*|radius|polumjer\w*)\s*(\d+(?:[.,]\d+)?)\s*km/);
+    if (drive) out.driveMinutes = Math.min(60, Number(drive[1]));
+    else out.radiusKm = km ? Number(km[1].replace(',', '.')) : /\b(u|in|unutar)\s*$/.test(before) ? 3 : 5;
+  }
+  return out;
+}
+
+/** Je li išta prepoznato. */
+export const isEmpty = (i: Intent) => Object.keys(i).length === 0;

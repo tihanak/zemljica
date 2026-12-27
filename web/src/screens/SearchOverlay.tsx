@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { fmtArea, useT } from '../i18n';
 import { api, type AddressHit, type Ko } from '../lib/api';
 import { Icon } from '../components/Icon';
+import { FoundList, type FoundParcel } from '../components/ParcelInsights';
+import { isEmpty, parseIntent, type Intent, type Place } from '../lib/intent';
 
 interface Hit { id: number; broj: string; area_m2: number; ko_name: string }
 
@@ -79,6 +81,66 @@ function AddressFinder({ near, onPick }: { near?: [number, number]; onPick: (h: 
   );
 }
 
+/** Kriteriji iz opisa → upit za /api/parcels/find. Bez mjesta traži se 10 km oko središta karte. */
+export function intentQuery(i: Intent, near?: [number, number]) {
+  const where = i.place
+    ? (i.driveMinutes ? { drive: { lng: i.place.lng, lat: i.place.lat, minutes: i.driveMinutes } } : { near: { lng: i.place.lng, lat: i.place.lat, radiusM: (i.radiusKm ?? 5) * 1000 } })
+    : near ? { near: { lng: near[0], lat: near[1], radiusM: 10_000 } } : {};
+  return { ...where, minArea: i.minArea, maxArea: i.maxArea, maxPrice: i.maxPrice, landTypes: i.landTypes, built: i.built, maxSlope: i.maxSlope,
+    aspect: i.aspect, amenities: i.amenities, listedOnly: i.listedOnly, sort: i.sort ?? 'best', limit: 30 };
+}
+
+/** Opis kriterija riječima (oznake ispod polja), da se vidi što je pretraga razumjela. */
+function useIntentChips() {
+  const t = useT();
+  const n = (v: number) => v.toLocaleString('hr-HR', { maximumFractionDigits: 0 });
+  return (i: Intent) => [
+    i.place && (i.driveMinutes ? t('smart.drive', { n: i.driveMinutes, place: i.place.name }) : t('smart.near', { km: i.radiusKm ?? 5, place: i.place.name })),
+    i.minArea != null && i.maxArea != null ? `${n(i.minArea)}–${n(i.maxArea)} m²` : i.minArea != null ? t('smart.minArea', { n: n(i.minArea) }) : i.maxArea != null ? t('smart.maxArea', { n: n(i.maxArea) }) : null,
+    i.maxPrice != null && t('smart.maxPrice', { n: n(i.maxPrice) }),
+    ...(i.landTypes ?? []).map((l) => t(`land.${l}` as any)),
+    i.built && t(i.built === 'empty' ? 'smart.empty' : 'smart.built'),
+    i.maxSlope != null && t(i.maxSlope <= 3 ? 'terrain.flat' : 'terrain.gentle'),
+    i.aspect && t('smart.aspect', { dir: t(`dir.${i.aspect}` as any) }),
+    ...Object.entries(i.amenities ?? {}).map(([k, v]) => t('smart.amenity', { what: t(`poi.${k}` as any), km: v })),
+    i.listedOnly && t('smart.listed'),
+    i.sort && i.sort !== 'best' && t(`smart.sort.${i.sort}` as any),
+  ].filter(Boolean) as string[];
+}
+
+/** Pametna pretraga (prema Ivanovoj Zemljici): opiši idealnu česticu svojim riječima. */
+function SmartFinder({ kos, near, onPick }: { kos: Ko[]; near?: [number, number]; onPick: (id: number) => void }) {
+  const t = useT();
+  const chipsOf = useIntentChips();
+  const places: Place[] = kos.map((k) => ({ id: k.id, name: k.name.charAt(0) + k.name.slice(1).toLowerCase().replace(/([ -])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()), lng: (k.west + k.east) / 2, lat: (k.south + k.north) / 2 }));
+  const [text, setText] = useState('');
+  const [intent, setIntent] = useState<Intent | null>(null);
+  const [res, setRes] = useState<{ items: FoundParcel[]; total: number; capped: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const go = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const i = parseIntent(text, places);
+    setIntent(i); setRes(null); setError(null);
+    if (isEmpty(i)) return;
+    setBusy(true);
+    try { setRes(await api('/api/parcels/find', { body: intentQuery(i, near) })); } catch (err: any) { setError(err.message); } finally { setBusy(false); }
+  };
+  const chips = intent ? chipsOf(intent) : [];
+  return (
+    <form className="smart" onSubmit={go}>
+      <label htmlFor="smart"><Icon name="sparkle" size={18} />{t('smart.label')}</label>
+      <textarea id="smart" rows={2} placeholder={t('smart.ph')} value={text} onChange={(e) => setText(e.target.value)} />
+      <button className="btn" disabled={busy || text.trim().length < 3}>{busy ? t('common.loading') : t('smart.go')}</button>
+      {intent && isEmpty(intent) && <span className="hint">{t('smart.notUnderstood')}</span>}
+      {chips.length > 0 && <div className="chips static" aria-label={t('smart.understood')}>{chips.map((c) => <span key={c}>{c}</span>)}{!intent?.place && <span>{t('smart.aroundMap')}</span>}</div>}
+      {error && <div className="error">{error}</div>}
+      {res && <span className="hint">{res.total === 0 ? t('smart.none') : t(res.capped ? 'smart.countMany' : 'smart.count', { n: res.total })}</span>}
+      {res && <FoundList items={res.items} onOpen={onPick} />}
+    </form>
+  );
+}
+
 export function SearchOverlay({ kos, near, onClose, onPick, onPlace }: {
   kos: Ko[]; near?: [number, number]; onClose: () => void; onPick: (id: number) => void; onPlace: (lng: number, lat: number) => void;
 }) {
@@ -90,6 +152,8 @@ export function SearchOverlay({ kos, near, onClose, onPick, onPlace }: {
         <div className="t"><h1>{t('search.title')}</h1></div>
       </div>
       <div className="overlay-body">
+        <SmartFinder kos={kos} near={near} onPick={onPick} />
+        <h2 className="or">{t('address.orAddress')}</h2>
         <AddressFinder near={near} onPick={(h) => onPlace(h.lng, h.lat)} />
         <h2 className="or">{t('address.orParcel')}</h2>
         <ParcelFinder kos={kos} onPick={(h) => onPick(h.id)} />

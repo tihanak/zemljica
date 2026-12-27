@@ -1,3 +1,4 @@
+import { DEMO } from './api';
 /**
  * Istraživanje karte (prema Ivanovoj Zemljici): krug pretrage, zračne snimke DGU-a,
  * susjedne čestice i izvoz. Geometriju dijele sučelje i pregled bez poslužitelja.
@@ -101,9 +102,21 @@ export const EDITIONS: Edition[] = [
   { key: '2025_2026', label: '2025./26.', layer: 'OI.OrthoimageCoverage' },
 ];
 export const CURRENT_EDITION = '2023_2024';
-export function dofTiles(key: string) {
+/**
+ * Jedna DOF slika u izvornoj projekciji DGU-a (EPSG:3765), kao u Ivanovoj Zemljici: WMS je pouzdan u 3765,
+ * a karta sliku postavlja na četiri kuta. `box` je [minE, minN, maxE, maxN] u metrima.
+ */
+export function dofImage(key: string, box: [number, number, number, number], px = 1600) {
   const e = EDITIONS.find((x) => x.key === key) ?? EDITIONS.find((x) => x.key === CURRENT_EDITION)!;
-  return `https://geoportal.dgu.hr/services/inspire/orthophoto_${e.key}/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${e.layer}&STYLES=&FORMAT=image/jpeg&CRS=EPSG:3857&WIDTH=512&HEIGHT=512&BBOX={bbox-epsg-3857}`;
+  const bb = box.map((v) => v.toFixed(1)).join(',');
+  // preko našeg poslužitelja (predmemorija i CORS); pregled bez poslužitelja ide izravno DGU-u
+  if (!DEMO) return `${location.origin}/api/imagery/dof?e=${e.key}&bbox=${bb}`;
+  return `https://geoportal.dgu.hr/services/inspire/orthophoto_${e.key}/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${e.layer}&STYLES=&FORMAT=image/jpeg&CRS=EPSG:3765&WIDTH=${px}&HEIGHT=${px}&BBOX=${bb}`;
+}
+
+/** Karta prostornog plana (ISPU, Ministarstvo) za isti okvir u EPSG:3765. */
+export function planImage(wms: string, layer: string, box: [number, number, number, number], px = 1400) {
+  return `${wms}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${encodeURIComponent(layer)}&STYLES=&FORMAT=image/png&TRANSPARENT=TRUE&CRS=EPSG:3765&WIDTH=${px}&HEIGHT=${px}&BBOX=${box.map((v) => v.toFixed(2)).join(',')}`;
 }
 
 // ---------- izvoz ----------

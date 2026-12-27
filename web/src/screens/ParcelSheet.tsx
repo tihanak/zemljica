@@ -11,6 +11,7 @@ import { AerialCompare } from '../components/AerialCompare';
 import { ComparablePrices } from '../components/ComparablePrices';
 import { Neighbours } from '../components/Neighbours';
 import { ContactSeller, LandPanel } from '../components/LandPanel';
+import { PlanMap, SimilarShapes, Surroundings, TerrainSun } from '../components/ParcelInsights';
 
 export const titleCase = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 
@@ -50,9 +51,9 @@ function FollowButton({ parcelId }: { parcelId: number }) {
   return <button className={'ib' + (saved ? ' on' : '')} aria-label={label} title={label} aria-pressed={saved} onClick={toggle}><Icon name="bookmark" /></button>;
 }
 
-type Tool = 'aerial' | 'time' | 'neighbours';
+type Tool = 'aerial' | 'time' | 'neighbours' | 'terrain' | 'nearby' | 'plan' | 'similar';
 /** Alati čestice (prema Ivanovoj Zemljici): plan i snimka, kroz vrijeme, odabir susjednih. */
-function ParcelTools({ parcel: p }: { parcel: Parcel }) {
+function ParcelTools({ parcel: p, onOpen }: { parcel: Parcel; onOpen?: (id: number) => void }) {
   const t = useT();
   const [tool, setTool] = useState<Tool | null>(null);
   if (p.offline) return null;
@@ -64,9 +65,17 @@ function ParcelTools({ parcel: p }: { parcel: Parcel }) {
         <button onClick={() => setTool('aerial')}><Icon name="aerial" size={18} />{t('tools.aerial')}</button>
         <button onClick={() => setTool('time')}><Icon name="time" size={18} />{t('tools.time')}</button>
         <button onClick={() => setTool('neighbours')}><Icon name="neighbours" size={18} />{t('tools.neighbours')}</button>
+        <button onClick={() => setTool('terrain')}><Icon name="sun" size={18} />{t('tools.terrain')}</button>
+        <button onClick={() => setTool('nearby')}><Icon name="gps" size={18} />{t('tools.nearby')}</button>
+        <button onClick={() => setTool('plan')}><Icon name="layers" size={18} />{t('tools.plan')}</button>
+        <button onClick={() => setTool('similar')}><Icon name="area" size={18} />{t('tools.similar')}</button>
       </div>
       {(tool === 'aerial' || tool === 'time') && createPortal(<AerialCompare geometry={geometry as any} title={title} mode={tool} onClose={() => setTool(null)} />, document.body)}
       {tool === 'neighbours' && createPortal(<Neighbours parcel={p} onClose={() => setTool(null)} />, document.body)}
+      {tool === 'terrain' && createPortal(<TerrainSun parcel={p} onClose={() => setTool(null)} />, document.body)}
+      {tool === 'nearby' && createPortal(<Surroundings parcel={p} onClose={() => setTool(null)} />, document.body)}
+      {tool === 'plan' && createPortal(<PlanMap parcel={p} geometry={geometry as any} onClose={() => setTool(null)} />, document.body)}
+      {tool === 'similar' && createPortal(<SimilarShapes parcel={p} onClose={() => setTool(null)} onOpen={(id) => { setTool(null); onOpen?.(id); }} />, document.body)}
     </>
   );
 }
@@ -82,6 +91,7 @@ export function ParcelSheet({ parcel: p, onClose, onOpen, onSell, onChange }: {
   const [land, setLand] = useState(false);
   const [contact, setContact] = useState<{ id: string; name: string; exchange: boolean } | null>(null);
   const l = p.listing;
+  const openOther = (id: number) => { api<Parcel>(`/api/parcels/${id}`).then(onChange).catch(() => {}); };
 
   if (l) {
     const first = l.owner_name.split(' ')[0];
@@ -96,7 +106,7 @@ export function ParcelSheet({ parcel: p, onClose, onOpen, onSell, onChange }: {
           <button className="btn" onClick={() => onOpen('walk')}>{t('walk.title')}</button>
           <button className="btn alt" onClick={() => onOpen('view')}>{t('parcel.full')}</button>
         </div>
-        <ParcelTools parcel={p} />
+        <ParcelTools parcel={p} onOpen={openOther} />
       </Sheet>
     );
   }
@@ -119,7 +129,7 @@ export function ParcelSheet({ parcel: p, onClose, onOpen, onSell, onChange }: {
             {t(p.public_asset.status === 'public' ? 'public.operator' : p.public_asset.partial ? 'public.recordPartial' : 'public.record')}
             {p.public_asset.as_of && <small>{t('public.asOf', { date: fmtDate(p.public_asset.as_of) })}</small>}
           </div>
-          <ParcelTools parcel={p} />
+          <ParcelTools parcel={p} onOpen={openOther} />
         </>
       ) : (
         <>
@@ -136,7 +146,7 @@ export function ParcelSheet({ parcel: p, onClose, onOpen, onSell, onChange }: {
           <p className="hint">{p.interest_count > 0 && <b>{t('parcel.interestCount', { n: p.interest_count })}. </b>}{t('parcel.interestHint')}</p>
           <button className="link" onClick={() => (me ? setLand(true) : nav('/profil?next=/'))}>{p.my_land ? t('land.mine', { mode: t(`land.mode.${p.my_land.mode}`).toLowerCase() }) : t('land.noListing')}</button>
           <ComparablePrices parcelId={p.id} compact />
-          <ParcelTools parcel={p} />
+          <ParcelTools parcel={p} onOpen={openOther} />
         </>
       )}
       <a className="hint" href="https://oss.uredjenazemlja.hr/" target="_blank" rel="noreferrer">{t('parcel.official')}</a>

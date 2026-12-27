@@ -14,6 +14,9 @@
     "export:demo": "tsx src/tools/export-demo.ts",
     "import:public-assets": "tsx src/import/public-assets.ts",
     "import:addresses": "tsx src/import/addresses.ts",
+    "import:osm": "tsx src/import/osm.ts",
+    "import:terrain": "tsx src/import/terrain.ts",
+    "import:plans": "tsx src/import/plans.ts",
     "test": "vitest run"
   },
   "dependencies": {
@@ -26,6 +29,7 @@
     "dotenv": "^18.0.10",
     "fastify": "^5.12.9",
     "pg": "^8.23.1",
+    "pngjs": "^7.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -33,6 +37,7 @@
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
+    "@types/pngjs": "^6.0.5",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

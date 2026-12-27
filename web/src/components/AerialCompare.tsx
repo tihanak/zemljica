@@ -4,10 +4,13 @@ import { brand } from '../brand';
 import { useT } from '../i18n';
 import { DEMO } from '../lib/api';
 import { bbox, type Poly } from '../lib/geo';
-import { CURRENT_EDITION, dofTiles, EDITIONS } from '../lib/explore';
+import { CURRENT_EDITION, dofImage, EDITIONS } from '../lib/explore';
+import { htrsFrame } from '../lib/htrs';
 import { Icon } from './Icon';
 
 const C = brand.colors;
+/** Koliko okolice (m) oko čestice prikazuje snimka. */
+const FRAME_PAD = 220;
 type Side = 'plan' | string; // 'plan' ili oznaka DOF snimke
 
 /** Stil jedne strane: katastarski plan (bijele čestice) ili DOF snimka, uvijek s obrisom odabrane čestice. */
@@ -25,8 +28,10 @@ function styleFor(side: Side, outline: Poly, attribution: string): maplibregl.St
       { id: 'cad-line', type: 'line', ...src, paint: { 'line-color': C.hedge, 'line-width': 1.2 } } as any,
     );
   } else {
-    sources.dof = { type: 'raster', tiles: [dofTiles(side)], tileSize: 512, minzoom: 8, maxzoom: 20, attribution };
-    layers.push({ id: 'dof', type: 'raster', source: 'dof' });
+    // jedna slika oko čestice u EPSG:3765 (DGU), postavljena na četiri kuta
+    const { box, corners } = htrsFrame(bbox(outline) as [number, number, number, number], FRAME_PAD);
+    sources.dof = { type: 'image', url: dofImage(side, box), coordinates: corners } as any;
+    layers.push({ id: 'dof', type: 'raster', source: 'dof', paint: { 'raster-fade-duration': 0 } });
   }
   layers.push({ id: 'sel-line', type: 'line', source: 'sel', layout: { 'line-join': 'round' }, paint: { 'line-color': side === 'plan' ? C.ink : '#ffd84d', 'line-width': 3.5 } });
   return { version: 8, sources, layers };
@@ -50,7 +55,10 @@ export function AerialCompare({ geometry, title, mode, onClose }: { geometry: Po
   useEffect(() => {
     if (!boxA.current || !boxB.current) return;
     const [w, s, e, n] = bbox(geometry);
-    const opts = { bounds: [[w, s], [e, n]] as [[number, number], [number, number]], fitBoundsOptions: { padding: 60, maxZoom: 19 }, maxZoom: 20, minZoom: 12, attributionControl: false as const, dragRotate: false, pitchWithRotate: false };
+    const frame = htrsFrame([w, s, e, n], FRAME_PAD).corners;
+    const lngs = frame.map((c) => c[0]), lats = frame.map((c) => c[1]);
+    const maxBounds: [[number, number], [number, number]] = [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]];
+    const opts = { bounds: [[w, s], [e, n]] as [[number, number], [number, number]], fitBoundsOptions: { padding: 60, maxZoom: 19 }, maxZoom: 20, minZoom: 14, maxBounds, attributionControl: false as const, dragRotate: false, pitchWithRotate: false };
     let a: maplibregl.Map, b: maplibregl.Map;
     try {
       a = new maplibregl.Map({ container: boxA.current, style: styleFor(left, geometry, attribution), ...opts });

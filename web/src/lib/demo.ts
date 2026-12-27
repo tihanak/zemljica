@@ -7,12 +7,14 @@ import { ApiError, demoPhotos, getToken, type DayNotes, type Note, type StoryIte
 import { landTypeFor, LAND_GROUPS, plan, sidesOf, type LandType, type SideNote } from './land';
 import { bbox, contains, featureAt, labelPoint, polys } from './geo';
 import { COMPARABLE, connected, distance, MAX_GROUP, median, MIN_SHARED_M, sharedEdge } from './explore';
+import { toHtrs } from './htrs';
+import { maskOf, similarity, variants } from './shapeMatch';
 
 const BASE = import.meta.env.BASE_URL;
 const KEY = 'zemljica.demo.v5';
 const CONFIRM_DAYS = 30;
 
-type Feature = GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon, { id: number; broj: string; ko: number; a: number; use: string; lu: [string, number][] }>;
+type Feature = GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon, { id: number; broj: string; ko: number; a: number; use: string; lu: [string, number][]; sl?: number | null; asp?: number | null; h?: [number, number] | null }>;
 type BFeature = GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon, { use: string | null }>;
 interface Ko { id: number; name: string; data_updated: string | null; west: number; south: number; east: number; north: number; parcels: number }
 interface Example { id: string; kind: 'kuca' | 'zemljiste'; title: string; description: string; price_eur: number; owner_name: string; owner_quote: string; notes: Note[]; photo: string | null; parcel_ids: number[]; story?: StoryItem[]; day?: DayNotes | null; land_type: LandType; sides?: string[] }
@@ -464,6 +466,88 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     if (!connected(ids, edges)) throw err(400, 'Čestice moraju biti povezane zajedničkim rubom');
     return out({ parcels: await Promise.all(fs.map(async (f) => ({ id: f!.properties.id, broj: f!.properties.broj, area_m2: f!.properties.a, ko_name: await koName(f!.properties.ko) }))),
       area_m2: fs.reduce((t, f) => t + f!.properties.a, 0), geometry: union(fs as Feature[]) });
+  }
+  // --- faza 4: teren, okolica, planovi, slični oblici, pametna pretraga ---
+  if ((m = P.match(/^\/api\/parcels\/(\d+)\/terrain$/))) {
+    const f = (await load()).parcels.get(Number(m[1]));
+    if (!f) throw err(404, 'Čestica nije pronađena');
+    const pr = f.properties;
+    return out({ terrain: pr.sl == null ? null : { slope_pct: pr.sl, aspect_deg: pr.asp ?? null, elev_min: pr.h?.[0] ?? 0, elev_max: pr.h?.[1] ?? 0 }, source: 'Mapzen Terrain Tiles' });
+  }
+  if ((m = P.match(/^\/api\/parcels\/(\d+)\/nearby$/))) return out({ as_of: null, items: [] });
+  if ((m = P.match(/^\/api\/parcels\/(\d+)\/plans$/))) {
+    const f = (await load()).parcels.get(Number(m[1]));
+    if (!f) throw err(404, 'Čestica nije pronađena');
+    const [x, y] = toHtrs(labelPoint(f.geometry) as [number, number]);
+    const catalog: Record<string, [string, string, number, number, number, number][]> = await fetch(`${import.meta.env.BASE_URL}demo/planovi.json`).then((r) => r.json()).catch(() => ({}));
+    const ko = await koName(f.properties.ko);
+    const fold = (t: string) => t.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+    const hits = Object.entries(catalog).flatMap(([county, list]) => list.filter(([, , a, b, c, d]) => a <= x && x <= c && b <= y && y <= d).map(([id, title, a, b, c, d]) => {
+      const rev = id.match(/[_-]R(\d+)[_-]/);
+      return { key: [fold(title).includes(fold(ko)) ? 0 : 1, /[_-]GP[_-]/.test(id) ? 0 : 1, rev ? -Number(rev[1]) : 0, (c - a) * (d - b)], county, id, title, wms: `https://gis1.mgipu.hr/srv1/PPRasterZ${county}_Public/wms` };
+    }));
+    hits.sort((p, r) => p.key[0] - r.key[0] || p.key[1] - r.key[1] || p.key[2] - r.key[2] || p.key[3] - r.key[3]);
+    return out({ source: 'https://ispu.mgipu.hr/', plans: hits.slice(0, 35).map(({ key: _k, ...rest }) => rest) });
+  }
+  if ((m = P.match(/^\/api\/parcels\/(\d+)\/similar$/)) || P === '/api/parcels/find') {
+    const { list, parcels } = await load();
+    const local = (f: Feature) => polys(f.geometry).map((rings) => rings.map((r) => r.map((c) => toHtrs(c as [number, number]))));
+    let q = b as any;
+    let target: ReturnType<typeof variants> | null = null;
+    let self: number | null = null;
+    if (m) {
+      const f = parcels.get(Number(m[1]));
+      if (!f) throw err(404, 'Čestica nije pronađena');
+      self = f.properties.id;
+      const c = labelPoint(f.geometry);
+      const tol = (q.tolerance ?? 20) / 100;
+      q = { near: { lng: c[0], lat: c[1], radiusM: q.radiusM ?? 3000 }, minArea: f.properties.a * (1 - tol), maxArea: f.properties.a * (1 + tol), shapeThreshold: q.threshold ?? 0.7, limit: q.limit ?? 20 };
+      target = variants(maskOf(local(f)));
+    }
+    const near = q.near ?? (q.drive ? { lng: q.drive.lng, lat: q.drive.lat, radiusM: q.drive.minutes * 1750 } : null);
+    if (!near && !q.koIds?.length) throw err(400, 'Odaberi mjesto, katastarsku općinu ili dio karte');
+    if (q.drive || q.amenities && Object.keys(q.amenities).length) throw err(400, 'U pregledu nema podataka o cestama i sadržajima (OpenStreetMap).');
+    const ASP: Record<string, [number, number]> = { N: [315, 45], E: [45, 135], S: [135, 225], W: [225, 315] };
+    const live = s.listings.filter(isLive);
+    let items = list.filter((f) => {
+      const pr = f.properties;
+      if (pr.id === self || /^(PUT|CESTA|ULICA|NERAZVRSTANA|VODOTOK|POTOK|KANAL)/.test(pr.use)) return false;
+      if (q.koIds?.length && !q.koIds.includes(pr.ko)) return false;
+      if (q.minArea != null && pr.a < q.minArea) return false;
+      if (q.maxArea != null && pr.a > q.maxArea) return false;
+      const built = /^(KUĆA|DVORIŠTE|ZGRADA|STAMBENA)/.test(pr.use);
+      if (q.built === 'empty' && built) return false;
+      if (q.built === 'has' && !built) return false;
+      if (q.landTypes?.length && !q.landTypes.includes(landTypeFor(built ? 'kuca' : 'zemljiste', pr.use))) return false;
+      if (q.maxSlope != null && !(pr.sl != null && pr.sl <= q.maxSlope)) return false;
+      if (q.aspect && pr.asp != null) { const [lo, hi] = ASP[q.aspect]; if (lo > hi ? !(pr.asp >= lo || pr.asp < hi) : !(pr.asp >= lo && pr.asp < hi)) return false; }
+      const l = live.find((x) => x.parcel_ids.includes(pr.id));
+      if ((q.listedOnly || q.maxPrice != null) && !l) return false;
+      if (q.maxPrice != null && l!.price_eur > q.maxPrice) return false;
+      return true;
+    }).map((f) => {
+      const c = labelPoint(f.geometry) as [number, number];
+      const l = live.find((x) => x.parcel_ids.includes(f.properties.id));
+      const built = /^(KUĆA|DVORIŠTE|ZGRADA|STAMBENA)/.test(f.properties.use);
+      return { f, id: f.properties.id, broj: f.properties.broj, area_m2: f.properties.a, ko: f.properties.ko, ko_name: '', use: f.properties.use || null,
+        land_type: landTypeFor(built ? 'kuca' : 'zemljiste', f.properties.use), built, lng: c[0], lat: c[1], slope_pct: f.properties.sl ?? null, aspect_deg: f.properties.asp ?? null,
+        distance_m: near ? Math.round(distance(c, [near.lng, near.lat])) : null, listing: l ? { id: l.id, title: l.title, price_eur: l.price_eur } : null, score: undefined as number | undefined };
+    }).filter((x) => !near || x.distance_m! <= near.radiusM);
+    if (target) {
+      for (const x of items) x.score = Math.round(similarity(target, maskOf(local(x.f))) * 100);
+      items = items.filter((x) => x.score! >= (q.shapeThreshold ?? 0.7) * 100).sort((a, c) => c.score! - a.score!);
+    } else {
+      const sort = q.sort ?? 'best';
+      const by: Record<string, (a: typeof items[0], c: typeof items[0]) => number> = {
+        best: (a, c) => Number(!a.listing) - Number(!c.listing) || (a.distance_m ?? 0) - (c.distance_m ?? 0),
+        small: (a, c) => a.area_m2 - c.area_m2, large: (a, c) => c.area_m2 - a.area_m2,
+        near: (a, c) => (a.distance_m ?? 0) - (c.distance_m ?? 0), cheap: (a, c) => (a.listing?.price_eur ?? Infinity) - (c.listing?.price_eur ?? Infinity),
+      };
+      items.sort(by[sort]);
+    }
+    const page = items.slice(q.offset ?? 0, (q.offset ?? 0) + (q.limit ?? 20));
+    for (const x of page) x.ko_name = await koName(x.ko);
+    return out({ total: items.length, capped: false, items: page.map(({ f: _f, ko: _k, ...rest }) => rest) });
   }
   if ((m = P.match(/^\/api\/parcels\/(\d+)\/comparables$/))) {
     const id = Number(m[1]);
