@@ -3,7 +3,7 @@
  * Čestice su stvaran isječak DGU katastra (public/demo/*.json, izvoz: npm run export:demo -w api),
  * a korisnici, oglasi i poruke žive u localStorage ovog uređaja.
  */
-import { ApiError, demoPhotos, getToken, type DayNotes, type Note, type StoryItem } from './api';
+import { ApiError, demoPhotos, getToken, type DayNotes, type Lead, type Note, type StoryItem } from './api';
 import { landTypeFor, LAND_GROUPS, plan, sidesOf, type LandType, type SideNote } from './land';
 import { bbox, contains, featureAt, labelPoint, polys } from './geo';
 import { COMPARABLE, connected, distance, MAX_GROUP, median, MIN_SHARED_M, sharedEdge } from './explore';
@@ -36,7 +36,9 @@ interface Market { land: OwnerLand[]; requests: BuyerReq[]; inquiries: Inquiry[]
 interface Msg { id: string; conversation_id: string; sender_id: string; body: string; created_at: string; read_at: string | null }
 interface Search { id: string; user_id: string; name: string; kind: string | null; land_use: string | null; land_type: LandType | null; max_price: number | null; area: [number, number][] | null; created_at: string }
 interface Notif { id: string; user_id: string; kind: string; title: string; listing_id: string | null; parcel_id: number | null; read_at: string | null; created_at: string }
-interface State { users: User[]; listings: L[]; convs: Conv[]; msgs: Msg[]; favs: Record<string, number[]>; interests: Record<string, string[]>; searches: Search[]; notifs: Notif[]; market?: Market; publicParcels?: { parcel_id: number; note: string | null; added_at: string }[] }
+interface State { users: User[]; listings: L[]; convs: Conv[]; msgs: Msg[]; favs: Record<string, number[]>; interests: Record<string, string[]>; searches: Search[]; notifs: Notif[]; market?: Market; publicParcels?: { parcel_id: number; note: string | null; added_at: string }[]; leads?: DemoLead[] }
+
+type DemoLead = Omit<Lead, 'link_active' | 'broj' | 'ko_name' | 'ko_id' | 'parcel_geom'> & { user_id: string; token: string | null };
 
 // ---------- statični podaci ----------
 let data: Promise<{ parcels: Map<number, Feature>; list: Feature[]; buildings: BFeature[]; kos: Ko[]; examples: Example[] }> | null = null;
@@ -374,6 +376,63 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     s.publicParcels = (s.publicParcels ?? []).filter((x) => x.parcel_id !== Number(m![1]));
     return out({ ok: true });
   }
+
+  // --- privatna karta (oglasi s drugih stranica) i jednokratna poveznica za prodavatelja ---
+  if (P.startsWith('/api/leads') || P.startsWith('/api/lead-link/')) {
+    s.leads ??= [];
+    const { parcels } = await load();
+    const { kos } = await load();
+    const view = async (l: DemoLead): Promise<Lead> => {
+      const f = l.parcel_id ? parcels.get(l.parcel_id) : undefined;
+      const { user_id: _u, token: _t, ...rest } = l;
+      return { ...rest, link_active: !!l.token && !l.revoked_at && !l.answered_at && Date.parse(l.expires_at!) > Date.now(),
+        broj: f?.properties.broj ?? null, ko_id: f?.properties.ko ?? null, ko_name: f ? kos.find((k) => k.id === f.properties.ko)?.name ?? null : null,
+        parcel_geom: f ? (f.geometry.type === 'Polygon' ? { type: 'MultiPolygon', coordinates: [f.geometry.coordinates] } : f.geometry) : null } as Lead;
+    };
+    if ((m = P.match(/^\/api\/lead-link\/([\w-]+)$/))) {
+      const l = s.leads.find((x) => x.token === m![1]);
+      if (!l) throw err(404, 'Poveznica ne postoji');
+      if (l.revoked_at) throw err(410, 'Kupac je povukao poveznicu');
+      if (Date.parse(l.expires_at!) < Date.now()) throw err(410, 'Poveznica je istekla');
+      if (method === 'GET') return out({ title: l.title, place: l.place, lng: l.lng, lat: l.lat, area_m2: l.area_m2, expires_at: l.expires_at, near_m: 120 });
+      const f = parcels.get(Number(b.parcel_id));
+      if (!f) throw err(400, 'Nema te čestice');
+      l.parcel_id = f.properties.id; l.entrance_lng = b.entrance.lng; l.entrance_lat = b.entrance.lat; l.answered_at = now(); l.seen = false; l.token = null;
+      return out({ ok: true });
+    }
+    const u = needMe(s);
+    const mine = s.leads.filter((l) => l.user_id === u.id);
+    if (P === '/api/leads' && method === 'GET') {
+      const list = await Promise.all(mine.sort((a, c) => c.created_at.localeCompare(a.created_at)).map(view));
+      return out({ leads: list, unread: list.filter((l) => l.answered_at && !l.seen).length, max: 200 });
+    }
+    if (P === '/api/leads') {
+      if (!String(b.title ?? '').trim()) throw err(400, 'Upiši naslov');
+      if (mine.length >= 200) throw err(400, 'Najviše 200 spremljenih oglasa');
+      const l: DemoLead = { id: uid(), user_id: u.id, url: b.url ?? null, title: String(b.title).trim(), place: b.place ?? null, lng: b.lng ?? null, lat: b.lat ?? null, area_m2: b.area_m2 ?? null, price_eur: b.price_eur ?? null, note: b.note ?? null,
+        created_at: now(), updated_at: now(), linked_at: null, expires_at: null, revoked_at: null, answered_at: null, seen: false, parcel_id: null, entrance_lng: null, entrance_lat: null, token: null };
+      s.leads.push(l);
+      return out(await view(l));
+    }
+    if ((m = P.match(/^\/api\/leads\/([\w-]+)(?:\/(link|revoke|seen))?$/))) {
+      const l = mine.find((x) => x.id === m![1]);
+      if (!l) throw err(404, 'Nema tog oglasa');
+      if (m[2] === 'link') {
+        if (l.answered_at) throw err(409, 'Prodavatelj je već odgovorio');
+        l.token = Array.from(crypto.getRandomValues(new Uint8Array(18)), (x) => x.toString(16).padStart(2, '0')).join('');
+        l.linked_at = now(); l.expires_at = new Date(Date.now() + 14 * 86400000).toISOString(); l.revoked_at = null;
+        return out({ token: l.token, path: `/odgovor/${l.token}`, expires_at: l.expires_at });
+      }
+      if (m[2] === 'revoke') { if (!l.answered_at) l.revoked_at = now(); return out({ ok: true }); }
+      if (m[2] === 'seen') { l.seen = b.seen !== false; return out({ ok: true }); }
+      if (method === 'DELETE') { s.leads = s.leads.filter((x) => x !== l); return out({ ok: true }); }
+      if (l.answered_at && ['url', 'title', 'place', 'lng', 'lat', 'area_m2'].some((k) => k in b && b[k] !== (l as any)[k])) throw err(409, 'Prodavatelj je već odgovorio: mijenjati se mogu samo cijena i bilješka');
+      Object.assign(l, Object.fromEntries(Object.entries(b).filter(([k]) => ['url', 'title', 'place', 'lng', 'lat', 'area_m2', 'price_eur', 'note'].includes(k))), { updated_at: now() });
+      return out(await view(l));
+    }
+  }
+  // GURS (Slovenija) dohvaća samo pravi poslužitelj
+  if (P === '/api/si/parcels') throw err(502, 'GURS u pregledu nije dostupan');
 
   // --- čestice ---
   if (P === '/api/parcels/at') {

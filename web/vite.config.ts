@@ -32,6 +32,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,mjs,css,html,svg,woff2}'],
+        globIgnores: ['reader/**'], // čitač teksta (5 MB) učitava se tek kad zatreba
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallbackDenylist: [/^\/api/, /^\/tiles/],
         runtimeCaching: [

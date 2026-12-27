@@ -157,6 +157,7 @@ export function ProfileScreen() {
           <div className="card">
             <span>{me.email}</span>
             <Link className="btn" to="/trziste">{t('market.title')}</Link>
+            <Link className="btn alt" to="/moja-karta">{t('leads.title')}</Link>
             {me.role === 'admin' && <Link className="btn" to="/admin">{t('profile.admin')}</Link>}
             <button className="btn alt" onClick={logout}>{t('auth.logout')}</button>
           </div>

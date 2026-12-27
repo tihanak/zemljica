@@ -117,3 +117,14 @@ export interface Offer { id: string; price_eur: number; conditions: string; expi
 export interface PublicAsset { status: 'public_record' | 'public' | 'unverified'; partial: boolean; as_of: string | null; source: string | null }
 export interface AddressHit { id: number; label: string; town: string | null; lng: number; lat: number }
 export interface PublicParcel { parcel_id: number; broj: string; ko_name: string; note: string | null; added_at: string }
+
+// ---- faza 5: privatna karta i Slovenija ----
+export interface Lead {
+  id: string; url: string | null; title: string; place: string | null; lng: number | null; lat: number | null;
+  area_m2: number | null; price_eur: number | null; note: string | null; created_at: string; updated_at: string;
+  linked_at: string | null; expires_at: string | null; revoked_at: string | null; answered_at: string | null; seen: boolean; link_active: boolean;
+  parcel_id: number | null; broj: string | null; ko_name: string | null; ko_id: number | null;
+  entrance_lng: number | null; entrance_lat: number | null; parcel_geom: GeoJSON.MultiPolygon | null;
+}
+export interface LeadLink { title: string; place: string | null; lng: number | null; lat: number | null; area_m2: number | null; expires_at: string; near_m: number }
+export interface SiParcel { ko_id: string; ko_name: string; broj: string; area_m2: number | null }

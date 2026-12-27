@@ -1,6 +1,7 @@
 /**
  * Faza 4 Ivanove Zemljice na kartici čestice: teren i sunce, okolica (sadržaji), prostorni plan, slični oblici.
  */
+import { MiniMap } from './MiniMap';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { fmtArea, useT } from '../i18n';
 import { api, type Parcel } from '../lib/api';
@@ -167,5 +168,16 @@ export function FoundList({ items, onOpen }: { items: FoundParcel[]; onOpen: (id
         </button>
       ))}
     </div>
+  );
+}
+
+/** 3D pogled (Ivanov context3d): teren iz otvorenih visinskih podataka, zgrade po načinu uporabe, obris čestice. */
+export function ThreeD({ parcel: p, geometry, onClose }: { parcel: Parcel; geometry: GeoJSON.Geometry; onClose: () => void }) {
+  const t = useT();
+  return (
+    <Panel title={t('threeD.title')} onClose={onClose}>
+      <MiniMap className="tall" threeD center={[p.lng, p.lat]} zoom={16.6} highlight={geometry} label={t('threeD.title')} />
+      <span className="hint">{t('threeD.note')}</span>
+    </Panel>
   );
 }

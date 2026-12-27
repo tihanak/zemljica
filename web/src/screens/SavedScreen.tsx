@@ -86,6 +86,7 @@ function Saved() {
             try { downloadGeoJSON(await api('/api/parcels/export', { body: { ids: items.map((f) => f.id) } })); } catch { toast(t('common.error')); }
           }}><Icon name="download" size={20} />{t('export.geojson')}</button>
           <span className="hint">{t('export.hint')}</span></>}
+        <Link className="btn alt" to="/moja-karta"><Icon name="map" size={20} />{t('leads.title')}</Link>
       </div>
       <div className="bands">
         {items?.map((f) => (

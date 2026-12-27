@@ -11,7 +11,7 @@ import { AerialCompare } from '../components/AerialCompare';
 import { ComparablePrices } from '../components/ComparablePrices';
 import { Neighbours } from '../components/Neighbours';
 import { ContactSeller, LandPanel } from '../components/LandPanel';
-import { PlanMap, SimilarShapes, Surroundings, TerrainSun } from '../components/ParcelInsights';
+import { PlanMap, SimilarShapes, Surroundings, TerrainSun, ThreeD } from '../components/ParcelInsights';
 
 export const titleCase = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 
@@ -51,7 +51,7 @@ function FollowButton({ parcelId }: { parcelId: number }) {
   return <button className={'ib' + (saved ? ' on' : '')} aria-label={label} title={label} aria-pressed={saved} onClick={toggle}><Icon name="bookmark" /></button>;
 }
 
-type Tool = 'aerial' | 'time' | 'neighbours' | 'terrain' | 'nearby' | 'plan' | 'similar';
+type Tool = 'aerial' | 'time' | 'neighbours' | 'terrain' | 'nearby' | 'plan' | 'similar' | 'threeD';
 /** Alati čestice (prema Ivanovoj Zemljici): plan i snimka, kroz vrijeme, odabir susjednih. */
 function ParcelTools({ parcel: p, onOpen }: { parcel: Parcel; onOpen?: (id: number) => void }) {
   const t = useT();
@@ -69,12 +69,14 @@ function ParcelTools({ parcel: p, onOpen }: { parcel: Parcel; onOpen?: (id: numb
         <button onClick={() => setTool('nearby')}><Icon name="gps" size={18} />{t('tools.nearby')}</button>
         <button onClick={() => setTool('plan')}><Icon name="layers" size={18} />{t('tools.plan')}</button>
         <button onClick={() => setTool('similar')}><Icon name="area" size={18} />{t('tools.similar')}</button>
+        <button onClick={() => setTool('threeD')}><Icon name="layers" size={18} />{t('tools.threeD')}</button>
       </div>
       {(tool === 'aerial' || tool === 'time') && createPortal(<AerialCompare geometry={geometry as any} title={title} mode={tool} onClose={() => setTool(null)} />, document.body)}
       {tool === 'neighbours' && createPortal(<Neighbours parcel={p} onClose={() => setTool(null)} />, document.body)}
       {tool === 'terrain' && createPortal(<TerrainSun parcel={p} onClose={() => setTool(null)} />, document.body)}
       {tool === 'nearby' && createPortal(<Surroundings parcel={p} onClose={() => setTool(null)} />, document.body)}
       {tool === 'plan' && createPortal(<PlanMap parcel={p} geometry={geometry as any} onClose={() => setTool(null)} />, document.body)}
+      {tool === 'threeD' && createPortal(<ThreeD parcel={p} geometry={geometry as any} onClose={() => setTool(null)} />, document.body)}
       {tool === 'similar' && createPortal(<SimilarShapes parcel={p} onClose={() => setTool(null)} onOpen={(id) => { setTool(null); onOpen?.(id); }} />, document.body)}
     </>
   );

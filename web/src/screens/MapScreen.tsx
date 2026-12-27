@@ -4,7 +4,7 @@ import * as maplibregl from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { brand } from '../brand';
 import { fmtDate, fmtEur, plural, useT } from '../i18n';
-import { api, ApiError, DEMO, type Ko, type LiveListing, type Parcel } from '../lib/api';
+import { api, ApiError, DEMO, type Ko, type Lead, type LiveListing, type Parcel, type SiParcel } from '../lib/api';
 import { useConfig } from '../lib/config';
 import { bbox, contains, type Poly } from '../lib/geo';
 import { offlineData, offlineList, offlineParcelAt, removeOffline, saveOffline, type OfflineKo } from '../lib/offline';
@@ -82,6 +82,13 @@ export function MapScreen({ active }: { active: boolean }) {
   const [radius, setRadius] = useState<number | null>(null);
   // karta potražnje: javne oznake kupnje i prodaje u ćelijama 500 m
   const [demandOn, setDemandOn] = useState(false);
+  // faza 5: moja privatna karta (vidi samo kupac) i Slovenija (GURS, samo pregled)
+  const [leadsOn, setLeadsOn] = useState(false);
+  const [siOn, setSiOn] = useState(false);
+  const [siSel, setSiSel] = useState<SiParcel | null>(null);
+  const [siNote, setSiNote] = useState<string | null>(null);
+  const layersRef = useRef({ leads: false, si: false });
+  layersRef.current = { leads: leadsOn, si: siOn };
 
   const koHere = kos
     .filter((k) => center.lng >= k.west && center.lng <= k.east && center.lat >= k.south && center.lat <= k.north)
@@ -145,7 +152,7 @@ export function MapScreen({ active }: { active: boolean }) {
       attributionControl: false,
       style: {
         version: 8,
-        sources: { ...sources, sale: { type: 'geojson', data: EMPTY }, marks: { type: 'geojson', data: EMPTY }, sel: { type: 'geojson', data: EMPTY }, me: { type: 'geojson', data: EMPTY }, area: { type: 'geojson', data: EMPTY }, radius: { type: 'geojson', data: EMPTY }, demand: { type: 'geojson', data: EMPTY }, offline: { type: 'geojson', data: EMPTY } },
+        sources: { ...sources, sale: { type: 'geojson', data: EMPTY }, marks: { type: 'geojson', data: EMPTY }, sel: { type: 'geojson', data: EMPTY }, me: { type: 'geojson', data: EMPTY }, area: { type: 'geojson', data: EMPTY }, radius: { type: 'geojson', data: EMPTY }, demand: { type: 'geojson', data: EMPTY }, leads: { type: 'geojson', data: EMPTY }, si: { type: 'geojson', data: EMPTY }, offline: { type: 'geojson', data: EMPTY } },
         layers: [
           { id: 'bg', type: 'background', paint: { 'background-color': C.road } },
           ...(brand.basemap ? [{ id: 'base', type: 'raster' as const, source: 'base', paint: { 'raster-opacity': 0.5, 'raster-saturation': -0.6 } }] : []),
@@ -161,6 +168,8 @@ export function MapScreen({ active }: { active: boolean }) {
             paint: { 'line-color': C.hedge, 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 0.5, 18, 1.8] },
           } as any,
           { id: 'demand-fill', type: 'fill', source: 'demand', paint: { 'fill-color': ['case', ['>', ['get', 'buy'], ['get', 'sell']], '#2f6fb3', ['>', ['get', 'sell'], ['get', 'buy']], '#d2552b', '#7a6aa8'], 'fill-opacity': ['min', 0.55, ['+', 0.18, ['*', 0.08, ['+', ['get', 'buy'], ['get', 'sell']]]]] } },
+          { id: 'si-fill', type: 'fill', source: 'si', paint: { 'fill-color': C.white, 'fill-opacity': 0.85 } },
+          { id: 'si-line', type: 'line', source: 'si', paint: { 'line-color': '#2f6fb3', 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 0.5, 18, 1.6] } },
           { id: 'sale-fill', type: 'fill', source: 'sale', paint: { 'fill-color': ['get', 'color'] } },
           { id: 'sale-line', type: 'line', source: 'sale', paint: { 'line-color': ['get', 'line'], 'line-width': 1.4 } },
           { id: 'marks-line', type: 'line', source: 'marks', filter: ['==', ['geometry-type'], 'LineString'], minzoom: MARKS_ZOOM, paint: { 'line-color': ['get', 'color'], 'line-width': metres } },
@@ -176,6 +185,8 @@ export function MapScreen({ active }: { active: boolean }) {
           { id: 'radius-fill', type: 'fill', source: 'radius', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': C.ink, 'fill-opacity': 0.06 } },
           { id: 'radius-line', type: 'line', source: 'radius', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'line-color': C.ink, 'line-width': 2.5 } },
           { id: 'radius-dot', type: 'circle', source: 'radius', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': C.ink, 'circle-stroke-color': C.white, 'circle-stroke-width': 2 } },
+          { id: 'leads-line', type: 'line', source: 'leads', filter: ['!=', ['geometry-type'], 'Point'], paint: { 'line-color': C.alert, 'line-width': 3, 'line-dasharray': [1.5, 1] } },
+          { id: 'leads-dot', type: 'circle', source: 'leads', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 9, 'circle-color': C.alert, 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
           { id: 'me-dot', type: 'circle', source: 'me', paint: { 'circle-radius': 8, 'circle-color': C.ink, 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
         ],
       },
@@ -194,6 +205,10 @@ export function MapScreen({ active }: { active: boolean }) {
     });
     m.on('click', (e: maplibregl.MapMouseEvent) => {
       if (drawingRef.current) { setPts((p) => [...p, [e.lngLat.lng, e.lngLat.lat]]); return; }
+      if (layersRef.current.leads && m.queryRenderedFeatures(e.point, { layers: ['leads-dot'] }).length) { nav('/moja-karta'); return; }
+      const si = layersRef.current.si ? m.queryRenderedFeatures(e.point, { layers: ['si-fill'] })[0] : undefined;
+      if (si) { setSiSel(si.properties as SiParcel); return; }
+      setSiSel(null);
       if (m.getZoom() < MIN_PARCEL_ZOOM) { m.easeTo({ center: e.lngLat, zoom: 16 }); return; }
       select({ lng: e.lngLat.lng, lat: e.lngLat.lat }, true);
     });
@@ -306,6 +321,34 @@ export function MapScreen({ active }: { active: boolean }) {
       type: 'FeatureCollection', features: cells.map((c) => ({ type: 'Feature', geometry: c.geometry, properties: { buy: c.buy, sell: c.sell } })),
     }))).catch(() => {});
   }, [demandOn, center.lng, center.lat, center.zoom]);
+
+  // ---- moja privatna karta: točke oglasa i čestice koje su prodavatelji označili ----
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    if (!leadsOn || !me) { onStyle(m, () => (m.getSource('leads') as GeoJSONSource | undefined)?.setData(EMPTY)); return; }
+    api<{ leads: Lead[] }>('/api/leads').then(({ leads }) => onStyle(m, () => (m.getSource('leads') as GeoJSONSource | undefined)?.setData({
+      type: 'FeatureCollection',
+      features: leads.flatMap((l): GeoJSON.Feature[] => [
+        ...(l.parcel_geom ? [{ type: 'Feature' as const, geometry: l.parcel_geom, properties: { id: l.id } }] : []),
+        ...(l.entrance_lng != null ? [{ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: [l.entrance_lng, l.entrance_lat!] }, properties: { id: l.id } }]
+          : l.lng != null ? [{ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: [l.lng, l.lat!] }, properties: { id: l.id } }] : []),
+      ]),
+    }))).catch(() => {});
+  }, [leadsOn, me]);
+  // ---- Slovenija: čestice GURS-a oko središta karte (±420 m) ----
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const clear = () => onStyle(m, () => (m.getSource('si') as GeoJSONSource | undefined)?.setData(EMPTY));
+    if (!siOn) { clear(); setSiNote(null); setSiSel(null); return; }
+    if (center.zoom < 15) { setSiNote(t('si.zoomIn')); return; }
+    let stale = false;
+    api<GeoJSON.FeatureCollection>(`/api/si/parcels?lng=${center.lng.toFixed(5)}&lat=${center.lat.toFixed(5)}`)
+      .then((fc) => { if (stale) return; setSiNote(fc.features.length ? null : t('si.none')); onStyle(m, () => (m.getSource('si') as GeoJSONSource | undefined)?.setData(fc)); })
+      .catch((e) => { if (!stale) setSiNote(e instanceof ApiError && e.status === 400 ? t('si.outside') : t('si.failed')); });
+    return () => { stale = true; };
+  }, [siOn, center.lng, center.lat, center.zoom, t]);
 
   /** Uključi krug i približi kartu tako da cijeli stane na ekran. */
   const toggleRadius = () => {
@@ -429,6 +472,11 @@ export function MapScreen({ active }: { active: boolean }) {
           </div>
         )}
         {offlineMode && <div className="offline-badge" role="status"><Icon name="offline" size={16} />{t('layers.offlineOn')}</div>}
+        {siOn && (siSel || siNote) && !sel && (
+          <div className="zone-note si-note" role="status">
+            {siSel ? <><b>{t('si.parcel', { broj: siSel.broj })}</b> {t('si.ko', { name: titleCase(siSel.ko_name), id: siSel.ko_id })}{siSel.area_m2 ? `, ${Math.round(siSel.area_m2).toLocaleString('hr-HR')} m²` : ''}. {t('si.viewOnly')}</> : siNote}
+          </div>
+        )}
         {zoneOn && <div className="zone-note" role="note"><b>{t('layers.zone')}.</b> {t('layers.zoneText')} {t('layers.zoneSource')}</div>}
 
         {drawing && (
@@ -525,6 +573,22 @@ export function MapScreen({ active }: { active: boolean }) {
               <input type="checkbox" checked={demandOn} onChange={(e) => setDemandOn(e.target.checked)} /> {t('layers.demandText')}
             </label>
             {demandOn && <span className="hint"><span style={{ color: '#2f6fb3' }}>■</span> {t('layers.demandBuy')} <span style={{ color: '#d2552b' }}>■</span> {t('layers.demandSell')}</span>}
+          </div>
+          <div className="card">
+            <b><Icon name="bookmark" size={18} /> {t('leads.layer')}</b>
+            {me ? (
+              <label className="row" style={{ gap: 8, fontSize: 14 }}>
+                <input type="checkbox" checked={leadsOn} onChange={(e) => setLeadsOn(e.target.checked)} /> {t('leads.layerText')}
+              </label>
+            ) : <span className="hint">{t('leads.layerLogin')}</span>}
+            <Link className="hint" to="/moja-karta">{t('leads.open')} →</Link>
+          </div>
+          <div className="card">
+            <b><Icon name="map" size={18} /> {t('si.layer')}</b>
+            <label className="row" style={{ gap: 8, fontSize: 14 }}>
+              <input type="checkbox" checked={siOn} onChange={(e) => setSiOn(e.target.checked)} /> {t('si.layerText')}
+            </label>
+            <span className="hint">{t('si.source')}</span>
           </div>
           <div className="card">
             <b><Icon name="layers" size={18} /> {t('layers.zone')}</b>

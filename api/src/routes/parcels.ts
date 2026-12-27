@@ -177,7 +177,7 @@ export async function parcelRoutes(app: FastifyInstance) {
          FROM parcel p, env, env4326 WHERE p.geom && env4326.e
        ),
        buildings AS (
-         SELECT b.id, ST_AsMVTGeom(ST_Transform(b.geom, 3857), env.e3857, 4096, 64, true) AS geom
+         SELECT b.id, b.use_name AS use, ST_AsMVTGeom(ST_Transform(b.geom, 3857), env.e3857, 4096, 64, true) AS geom
          FROM building b, env, env4326 WHERE $1 >= 16 AND b.geom && env4326.e
        )
        SELECT (SELECT coalesce(ST_AsMVT(parcels.*, 'parcels', 4096, 'geom'), '') FROM parcels WHERE geom IS NOT NULL)
