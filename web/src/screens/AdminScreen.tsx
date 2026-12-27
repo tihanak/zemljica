@@ -31,14 +31,14 @@ function Queue() {
       {items?.length === 0 && <p className="muted">{t('admin.empty')}</p>}
       {items?.map((l) => (
         <section key={l.id} className="card">
-          <div className="row between"><h3>{l.title}</h3><span className="mono">{fmtEur(l.price_eur)}</span></div>
-          <span>{t('admin.owner')}: <strong>{l.owner.display_name}</strong> · <span className="mono" style={{ fontSize: 13 }}>{l.owner.email}</span></span>
+          <div className="row between"><h3>{l.title}</h3><span>{fmtEur(l.price_eur)}</span></div>
+          <span>{t('admin.owner')}: <strong>{l.owner.display_name}</strong> · <span>{l.owner.email}</span></span>
           {l.parcels.map((p) => (
-            <Link key={p.id} to={`/?cestica=${p.id}`} className="mono" style={{ fontSize: 13 }}>k.č. {p.broj} · K.O. {p.ko_name} · {fmtArea(p.area_m2)}</Link>
+            <Link key={p.id} to={`/?cestica=${p.id}`}>k.č. {p.broj} · K.O. {p.ko_name} · {fmtArea(p.area_m2)}</Link>
           ))}
           <div className="row" style={{ flexWrap: 'wrap' }}>
             {l.documents.map((d) => (
-              <button key={d.id} className="chip" onClick={() => openProtected(`/api/admin/documents/${d.id}`).catch((e) => setError(e.message))}>
+              <button key={d.id} className="link" onClick={() => openProtected(`/api/admin/documents/${d.id}`).catch((e) => setError(e.message))}>
                 {t(`listing.doc.${d.doc_type}`)} ↗
               </button>
             ))}
@@ -49,8 +49,8 @@ function Queue() {
             <input id={`n-${l.id}`} value={notes[l.id] ?? ''} onChange={(e) => setNotes({ ...notes, [l.id]: e.target.value })} />
           </div>
           <div className="row">
-            <button className="btn btn-lime" style={{ flex: 1 }} onClick={() => decide(l.id, true)}>{t('admin.approve')}</button>
-            <button className="btn" style={{ flex: 1 }} onClick={() => decide(l.id, false)}>{t('admin.reject')}</button>
+            <button className="btn" style={{ flex: 1 }} onClick={() => decide(l.id, true)}>{t('admin.approve')}</button>
+            <button className="btn alt" style={{ flex: 1 }} onClick={() => decide(l.id, false)}>{t('admin.reject')}</button>
           </div>
         </section>
       ))}
@@ -59,5 +59,5 @@ function Queue() {
 }
 
 export function AdminScreen() {
-  return <div className="page" style={{ padding: 0 }}><TopBar /><RequireLogin><Queue /></RequireLogin></div>;
+  return <div className="page"><TopBar /><RequireLogin><Queue /></RequireLogin></div>;
 }

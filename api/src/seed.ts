@@ -57,9 +57,9 @@ async function main() {
     const p = await pickParcel(d.ko, d.use, d.min, d.house);
     if (!p) { console.log(`- preskačem "${d.title}" (nema odgovarajuće čestice)`); continue; }
     const l = await one<{ id: string }>(
-      `INSERT INTO listing (owner_id, kind, title, description, price_eur, status, verified_at)
-       VALUES ($1, $2, $3, $4, $5, 'approved', now()) RETURNING id`,
-      [owner!.id, d.kind, d.title, 'Testni oglas za razvoj aplikacije – nije stvarna ponuda.', d.price],
+      `INSERT INTO listing (owner_id, kind, title, description, price_eur, status, verified_at, confirmed_at, land_type)
+       VALUES ($1, $2, $3, $4, $5, 'approved', now(), now(), land_type_for($2, $6)) RETURNING id`,
+      [owner!.id, d.kind, d.title, 'Testni oglas za razvoj aplikacije – nije stvarna ponuda.', d.price, d.use],
     );
     await q('INSERT INTO listing_parcel VALUES ($1, $2)', [l!.id, p.id]);
     await q(`INSERT INTO subscription (listing_id, provider, provider_ref, amount_eur, status, current_period_end) VALUES ($1, 'stub', 'seed', 15, 'active', $2)`, [l!.id, end]);

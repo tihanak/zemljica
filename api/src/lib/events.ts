@@ -38,6 +38,7 @@ export async function listingLive(listingId: string) {
      JOIN listing l ON l.id = $1
      WHERE s.user_id <> l.owner_id
        AND (s.kind IS NULL OR s.kind = l.kind)
+       AND (s.land_type IS NULL OR land_group(s.land_type) = land_group(l.land_type))
        AND (s.max_price IS NULL OR l.price_eur <= s.max_price)
        AND (s.land_use IS NULL OR EXISTS (SELECT 1 FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id AND p.land_use->0->>'name' = s.land_use))
        AND (s.area IS NULL OR EXISTS (SELECT 1 FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id AND ST_Intersects(p.geom, s.area)))`,

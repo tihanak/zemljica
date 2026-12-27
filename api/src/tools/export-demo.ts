@@ -5,7 +5,7 @@
  *
  *   npm run export:demo -w api
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +20,8 @@ const EXAMPLES: {
   near: [number, number]; use: string; min: number; max: number; house?: boolean; kind: 'kuca' | 'zemljiste';
   title: string; owner: string; quote: string; price: number; description: string; notes: Note[]; photo?: string;
   story: { year: string; text: string }[]; day?: { morning: string; noon: string; evening: string };
+  /** Vrsta zemlje kad je vlasnik odabrao drukčiju od katastra, i opisi strana međe redom obilaska. */
+  land?: string; sides?: string[];
 }[] = [
   {
     near: [16.3285, 46.2995], use: 'DVORIŠTE', min: 650, max: 1400, house: true, kind: 'kuca', owner: 'Ivana Horvat',
@@ -30,6 +32,7 @@ const EXAMPLES: {
     photo: 'foto/kuca-1.jpg',
     story: [{ year: '1952.', text: 'Djed je u dvorištu posadio orah.' }, { year: '1978.', text: 'Roditelji su sagradili kuću od opeke.' }, { year: '2015.', text: 'Novi krov, stolarija i grijanje.' }],
     day: { morning: '6:40 sunce u kuhinji', noon: '13:00 hlad pod orahom', evening: '19:30 zalazak iza vrta' },
+    sides: ['Ulica je mirna, auto stane pred kućom.', 'Susjeda Štefica. Preko ograde dijelimo rajčice.', 'Iza je vrt, a orah je u kutu.', 'Ovuda ujutro prvo dođe sunce.'],
   },
   {
     near: [16.3335, 46.2878], use: 'VOĆNJAK', min: 900, max: 6000, kind: 'zemljiste', owner: 'Marko Novak',
@@ -38,6 +41,7 @@ const EXAMPLES: {
     description: 'Stari voćnjak (jabuke, šljive, dvije kruške). Pristup s nerazvrstane ceste, struja na 50 m.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
     notes: [{ t: 'text', x: 280, y: 470, s: 'jabuke' }, { t: 'text', x: 480, y: 620, s: 'šljive' }, { t: 'line', pts: [[250, 760], [400, 790], [560, 780], [700, 740]] }],
     story: [{ year: '1974.', text: 'Djed je cijepio prve jabuke.' }, { year: '1991.', text: 'Otac je posadio šljive uz put.' }, { year: '2022.', text: 'Zadnja velika berba, 40 gajbi.' }],
+    sides: ['Ovuda se dolazi. Kolica stanu između prvih jabuka.', 'Uz ovu stranu su šljive, u rujnu miriše cijeli put.', 'Tu je stara kruška. Nju nitko ne dira.', 'Susjed kosi do međe, nikad se nismo svađali.'],
   },
   {
     near: [16.3440, 46.2905], use: 'ORANICA', min: 2500, max: 20000, kind: 'zemljiste', owner: 'Ana Kolar',
@@ -48,6 +52,7 @@ const EXAMPLES: {
     photo: 'foto/oranica-1.jpg',
     story: [{ year: '1965.', text: 'Baka je ovdje sijala kukuruz.' }, { year: '2009.', text: 'Prve bundeve za tržnicu.' }],
     day: { morning: 'sunce od izlaska', noon: 'bez hlada', evening: 'zalazak nad poljem' },
+    sides: ['Put je tvrd i kad pada kiša.', 'Ovdje je zemlja najbolja, tu su bile bundeve.', 'Dalje su samo polja.', 'S ove strane puše, ali se vidi najdalje.'],
   },
   {
     near: [16.3215, 46.2925], use: 'ORANICA', min: 1500, max: 12000, kind: 'zemljiste', owner: 'Petar Babić',
@@ -67,6 +72,30 @@ const EXAMPLES: {
     photo: 'foto/kuca-2.jpg',
     story: [{ year: '1983.', text: 'Otac je složio kuću od ariša.' }, { year: '2004.', text: 'Dograđena terasa prema vrtu.' }, { year: '2021.', text: 'Novi vrt s ružama.' }],
     day: { morning: 'jutarnja kava na terasi', noon: 'hlad pod krošnjom', evening: 'zalazak iza ruža' },
+  },
+  {
+    near: [16.3335, 46.2842], use: 'ŠUMA', min: 5000, max: 9000, kind: 'zemljiste', owner: 'Nikola Horvatić',
+    title: 'Šuma hrasta i graba', price: 21000,
+    quote: 'Hrastovi su stariji od kuće u kojoj sam rođen.',
+    description: 'Mješovita šuma, zadnja sječa 2009. Traktorski put prolazi uz rub.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [{ year: '1958.', text: 'Djed je dobio šumu u nasljedstvo.' }, { year: '2009.', text: 'Zadnja sječa, posađeni mladi hrastovi.' }],
+    sides: ['Traktorski put ide uz sam rub.', 'Tu rastu vrganji. Točno mjesto kažem kupcu.', 'Najgušći dio, ljeti je tu hladno.', 'Izlaz na livadu.'],
+  },
+  {
+    near: [16.3381, 46.2914], use: 'LIVADA', min: 1500, max: 6000, kind: 'zemljiste', owner: 'Marija Kos',
+    title: 'Livada koja se još kosi', price: 16500,
+    quote: 'Tu smo se kao djeca igrali do mraka.',
+    description: 'Ravna livada, kosi se dvaput godišnje.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [{ year: '1987.', text: 'Prvi nogomet na pokošenoj travi.' }],
+    sides: ['Prilaz s puta, bez ograde.', 'Uz ovu stranu u proljeće rastu visibabe.', 'Dalje je susjedova oranica.', 'Odavde se vidi zvonik.'],
+  },
+  {
+    near: [16.3368, 46.2888], use: 'ORANICA', min: 1800, max: 6000, kind: 'zemljiste', owner: 'Josip Vidović', land: 'vinograd',
+    title: 'Mladi vinograd, graševina', price: 27000,
+    quote: 'Tata je redove sadio po konopcu.',
+    description: 'Vinograd posađen 2016. na bivšoj oranici (u katastru je još oranica). 900 trsova.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [{ year: '2016.', text: 'Posadili smo 900 trsova graševine.' }, { year: '2019.', text: 'Prvo vino, taman za jednu svadbu.' }],
+    sides: ['Ulaz između redova, traktor prolazi.', 'Najsunčaniji red, prvi dozrije.', 'Susjed ima voće, dogovorimo se oko prskanja.', 'Ovdje stoji klupa. Ostaje novom vlasniku.'],
   },
 ];
 
@@ -96,7 +125,7 @@ async function main() {
     const p = await one<{ id: number; broj: string }>(
       `SELECT p.id, p.broj FROM parcel p
        WHERE p.geom && ${ENV} AND p.land_use->0->>'name' = $1 AND p.area_m2 BETWEEN $2 AND $3 AND NOT (p.id = ANY($6::bigint[]))
-         AND ($4 = false OR EXISTS (SELECT 1 FROM building b WHERE b.use_name = 'KUĆA' AND b.geom && p.geom AND ST_Intersects(ST_PointOnSurface(b.geom), p.geom)))
+         AND $4 = EXISTS (SELECT 1 FROM building b WHERE (b.use_name = 'KUĆA' OR NOT $4) AND b.geom && p.geom AND ST_Intersects(b.geom, p.geom) AND (NOT $4 OR ST_Intersects(ST_PointOnSurface(b.geom), p.geom)))
        ORDER BY p.geom <-> ST_SetSRID(ST_MakePoint($5, $7), 4326) LIMIT 1`,
       [ex.use, ex.min, ex.max, !!ex.house, ex.near[0], [...used], ex.near[1]],
     );
@@ -104,8 +133,8 @@ async function main() {
     used.add(p.id);
     listings.push({
       id: randomUUID(), kind: ex.kind, title: ex.title, description: ex.description, price_eur: ex.price,
-      owner_name: ex.owner, owner_quote: ex.quote, notes: ex.notes, photo: ex.photo ?? null, parcel_ids: [p.id],
-      story: ex.story, day: ex.day ?? null,
+      owner_name: ex.owner, owner_quote: ex.quote, notes: ex.notes, photo: ex.photo && existsSync(`${OUT}/${ex.photo}`) ? ex.photo : null, parcel_ids: [p.id],
+      story: ex.story, day: ex.day ?? null, land_type: ex.land ?? (await one<{ t: string }>('SELECT land_type_for($1, $2) AS t', [ex.kind, ex.use]))!.t, sides: ex.sides ?? [],
     });
     console.log(`✓ ${ex.title}: k.č. ${p.broj} (${p.id})`);
   }

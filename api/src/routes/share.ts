@@ -6,6 +6,12 @@ import { publicName } from '../lib/auth.js';
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const eur = (n: number) => new Intl.NumberFormat('hr-HR').format(n) + ' €';
 
+/** Boja zemlje i teksta na njoj, kao u web/src/brand.ts. */
+const LAND: Record<string, [string, string]> = {
+  maslinik: ['#A9BF3A', '#10291F'], vocnjak: ['#A9BF3A', '#10291F'], vinograd: ['#8C1F56', '#FFFFFF'], oranica: ['#FFC91F', '#10291F'],
+  livada: ['#3DBB74', '#10291F'], suma: ['#0F6A50', '#FFFFFF'], kuca: ['#D4342C', '#FFFFFF'],
+};
+
 /** Oblik čestice kao SVG put u okviru 0..1000 (isti postupak kao u aplikaciji). */
 function shapePath(geom: any): string {
   const polys: number[][][][] = geom.type === 'MultiPolygon' ? geom.coordinates : [geom.coordinates];
@@ -26,7 +32,7 @@ export async function shareRoutes(app: FastifyInstance) {
   app.get('/o/:id', async (req, reply) => {
     const { id } = z.object({ id: z.string().uuid() }).safeParse(req.params).data ?? { id: '' };
     const l = id ? await one(
-      `SELECT l.id, l.title, l.price_eur, l.owner_quote, l.kind, u.display_name,
+      `SELECT l.id, l.title, l.price_eur, l.owner_quote, l.land_type, u.display_name,
               (SELECT ST_AsGeoJSON(ST_Union(p.geom), 6)::json FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id) AS geometry,
               (SELECT string_agg(p.broj, ', ' ORDER BY p.broj) FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id) AS brojevi,
               (SELECT min(p.id) FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id) AS parcel_id,
@@ -36,6 +42,7 @@ export async function shareRoutes(app: FastifyInstance) {
        FROM live_listing l JOIN app_user u ON u.id = l.owner_id WHERE l.id = $1`, [id]) : null;
     reply.type('text/html; charset=utf-8');
     if (!l) return reply.status(404).send('<!DOCTYPE html><meta charset="utf-8"><title>zemljica</title><p style="font-family:sans-serif;padding:24px">Ovaj oglas više nije aktivan.</p>');
+    const land = LAND[l.land_type] ?? LAND.livada;
     const origin = `${req.protocol}://${req.headers.host}`;
     const img = l.photo ? `${origin}/api/listings/${l.id}/photos/${l.photo}` : '';
     const desc = `${l.owner_quote ? `„${l.owner_quote}” ` : ''}k.č. ${l.brojevi}, ${l.ko} · ${new Intl.NumberFormat('hr-HR').format(Math.round(l.area))} m² · ${eur(l.price_eur)}`;
@@ -43,18 +50,22 @@ export async function shareRoutes(app: FastifyInstance) {
 <title>${esc(l.title)} · zemljica</title>
 <meta property="og:title" content="${esc(l.title)} · ${esc(eur(l.price_eur))}"><meta property="og:description" content="${esc(desc)}">
 <meta property="og:type" content="website"><meta property="og:url" content="${esc(origin + '/o/' + l.id)}">${img ? `<meta property="og:image" content="${esc(img)}">` : ''}
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;800&family=IBM+Plex+Mono&display=swap" rel="stylesheet">
-<style>body{margin:0;font-family:'Bricolage Grotesque',system-ui,sans-serif;background:#fff;color:#14213D}header{background:#14213D;color:#fff;padding:16px 20px 20px;border-radius:0 0 28px 28px;font-weight:800;font-size:24px}header small{font-weight:500;font-size:12px;color:#D8DCE6}
-main{max-width:560px;margin:0 auto;padding:18px;display:flex;flex-direction:column;gap:14px}img{width:100%;border-radius:22px;display:block}svg{width:100%;max-width:340px;align-self:center}
-h1{margin:0;font-size:26px;line-height:1.05}.q{font-size:22px;font-weight:800;margin:0}.m{font-family:'IBM Plex Mono',monospace;font-size:14px}.p{font-family:'IBM Plex Mono',monospace;font-size:26px}
-a.b{display:block;text-align:center;background:#FF5A36;color:#14213D;font-weight:800;text-decoration:none;padding:16px;border-radius:28px;font-size:17px}small.s{color:#4A5570}</style></head>
-<body><header>zemljica <small>by Landkin</small></header><main>
+<style>@font-face{font-family:"Sofia Sans";font-weight:1 1000;src:url(/fonts/sofia-sans-latin-ext.woff2);unicode-range:U+0100-02BA,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C4}
+@font-face{font-family:"Sofia Sans";font-weight:1 1000;src:url(/fonts/sofia-sans-latin.woff2);unicode-range:U+0000-00FF,U+2000-206F,U+20AC,U+2212}
+@font-face{font-family:"Sofia Sans Extra Condensed";font-weight:1 1000;src:url(/fonts/sofia-sans-extra-condensed-latin-ext.woff2);unicode-range:U+0100-02BA,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C4}
+@font-face{font-family:"Sofia Sans Extra Condensed";font-weight:1 1000;src:url(/fonts/sofia-sans-extra-condensed-latin.woff2);unicode-range:U+0000-00FF,U+2000-206F,U+20AC,U+2212}
+*{box-sizing:border-box}body{margin:0;font:400 16px/1.4 "Sofia Sans",system-ui,sans-serif;background:${land[0]};color:${land[1]}}
+header{background:#0B3D2E;color:#fff;padding:16px 20px}header b,.q,.p,h1{font-family:"Sofia Sans Extra Condensed","Arial Narrow",sans-serif;font-weight:800}header b{font-size:36px;line-height:1}header small{font-size:13px;color:#C9DCD2;margin-left:8px}
+main{max-width:560px;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:16px}img{width:100%;display:block}svg{width:100%;max-width:300px;align-self:center}
+.q{font-size:44px;line-height:.94;margin:0;text-wrap:balance}.p{font-size:64px;line-height:.86}h1{font-size:26px;line-height:1;margin:0}
+a.b{display:block;text-align:center;background:#10291F;color:#fff;font-weight:700;text-decoration:none;padding:17px;border-radius:4px;font-size:18px}small.s{font-size:14px}</style></head>
+<body><header><b>zemljica</b><small>by Landkin</small></header><main>
 ${img ? `<img src="${esc(img)}" alt="">` : ''}
-<svg viewBox="0 0 1000 1000" aria-label="Oblik čestice"><path d="${shapePath(l.geometry)}" fill="#FFE1D6" stroke="#14213D" stroke-width="8" stroke-linejoin="round"/></svg>
 ${l.owner_quote ? `<p class="q">„${esc(l.owner_quote)}”</p>` : ''}
-<h1>${esc(l.title)}</h1>
-<div class="m">k.č. ${esc(l.brojevi)} · K.O. ${esc(l.ko)} · ${esc(new Intl.NumberFormat('hr-HR').format(Math.round(l.area)))} m²</div>
 <div class="p">${esc(eur(l.price_eur))}</div>
+<h1>${esc(l.title)}</h1>
+<div>k.č. ${esc(l.brojevi)}, K.O. ${esc(l.ko)}, ${esc(new Intl.NumberFormat('hr-HR').format(Math.round(l.area)))} m²</div>
+<svg viewBox="0 0 1000 1000" role="img" aria-label="Oblik čestice"><path d="${shapePath(l.geometry)}" fill="#fff" stroke="#10291F" stroke-width="14" stroke-linejoin="round"/></svg>
 <small class="s">${esc(publicName(l.display_name))} prodaje izravno, provjereno vlasništvo. Bez agencije i bez provizije.</small>
 <a class="b" href="/?cestica=${esc(l.parcel_id)}">Otvori na karti i javi se vlasniku</a>
 <small class="s">Sadrži podatke Državne geodetske uprave.</small>

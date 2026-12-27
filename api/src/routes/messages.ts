@@ -37,7 +37,7 @@ export async function messageRoutes(app: FastifyInstance) {
 
   app.get('/api/conversations', { preHandler: requireUser }, async (req) => {
     const rows = await q(
-      `SELECT c.id, c.listing_id, l.title AS listing_title, l.price_eur,
+      `SELECT c.id, c.listing_id, l.title AS listing_title, l.price_eur, l.land_type,
               (l.owner_id = $1) AS i_am_owner,
               CASE WHEN l.owner_id = $1 THEN bu.display_name ELSE ow.display_name END AS other_name,
               (SELECT p.broj FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id ORDER BY p.broj LIMIT 1) AS parcel_broj,
@@ -60,7 +60,7 @@ export async function messageRoutes(app: FastifyInstance) {
 
   async function participant(convId: string, userId: string) {
     const c = await one(
-      `SELECT c.*, l.owner_id, l.title AS listing_title, l.price_eur, bu.display_name AS buyer_name, ow.display_name AS owner_name
+      `SELECT c.*, l.owner_id, l.title AS listing_title, l.price_eur, l.land_type, bu.display_name AS buyer_name, ow.display_name AS owner_name
        FROM conversation c JOIN listing l ON l.id = c.listing_id
        JOIN app_user bu ON bu.id = c.buyer_id JOIN app_user ow ON ow.id = l.owner_id
        WHERE c.id = $1`,
@@ -85,6 +85,7 @@ export async function messageRoutes(app: FastifyInstance) {
       listing_id: c.listing_id,
       listing_title: c.listing_title,
       price_eur: c.price_eur,
+      land_type: c.land_type,
       i_am_owner: iAmOwner,
       other_name: publicName(iAmOwner ? c.buyer_name : c.owner_name),
       messages,
@@ -108,11 +109,13 @@ export async function messageRoutes(app: FastifyInstance) {
     q(
       `SELECT p.id, p.broj, p.area_m2, k.name AS ko_name,
               ST_X(ST_PointOnSurface(p.geom)) AS lng, ST_Y(ST_PointOnSurface(p.geom)) AS lat,
-              (SELECT l.price_eur FROM live_listing l JOIN listing_parcel lp ON lp.listing_id = l.id WHERE lp.parcel_id = p.id LIMIT 1) AS price_eur
+              ST_AsGeoJSON(p.geom, 7)::json AS geometry, l.price_eur, l.land_type, l.owner_name
        FROM favorite f JOIN parcel p ON p.id = f.parcel_id JOIN cadastral_municipality k ON k.id = p.ko_id
+       LEFT JOIN LATERAL (SELECT ll.price_eur, ll.land_type, u.display_name AS owner_name
+         FROM live_listing ll JOIN listing_parcel lp ON lp.listing_id = ll.id JOIN app_user u ON u.id = ll.owner_id WHERE lp.parcel_id = p.id LIMIT 1) l ON true
        WHERE f.user_id = $1 ORDER BY f.created_at DESC`,
       [req.user.id],
-    ),
+    ).then((rows) => rows.map((r) => ({ ...r, owner_name: r.owner_name && publicName(r.owner_name) }))),
   );
   app.put('/api/favorites/:parcelId', { preHandler: requireUser }, async (req) => {
     const { parcelId } = z.object({ parcelId: z.coerce.number().int() }).parse(req.params);

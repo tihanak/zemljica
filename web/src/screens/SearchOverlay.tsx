@@ -26,24 +26,24 @@ export function ParcelFinder({ kos, onPick, actionLabel }: { kos: Ko[]; onPick: 
           <label htmlFor="ko">{t('search.ko')}</label>
           <input id="ko" autoComplete="off" placeholder={t('search.koPh')} value={koText} onChange={(e) => { setKoText(e.target.value); setKo(0); setHits(null); }} />
           {koHits.length > 0 && (
-            <div className="row wrap" style={{ gap: 6 }}>
-              {koHits.map((k) => <button type="button" key={k.id} className="quick" onClick={() => { setKo(k.id); setKoText(k.name); }}>{k.name} <span className="mono" style={{ fontSize: 11, opacity: .6 }}>{k.id}</span></button>)}
+            <div className="choices">
+              {koHits.map((k) => <button type="button" key={k.id} onClick={() => { setKo(k.id); setKoText(k.name); }}>{k.name} <span className="muted">{k.id}</span></button>)}
             </div>
           )}
         </div>
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <div className="field" style={{ flex: 1 }}>
             <label htmlFor="broj">{t('search.broj')}</label>
-            <input id="broj" className="mono" inputMode="text" placeholder="npr. 769/1" value={broj} onChange={(e) => setBroj(e.target.value)} />
+            <input id="broj" inputMode="text" placeholder="npr. 769/1" value={broj} onChange={(e) => setBroj(e.target.value)} />
           </div>
-          <button className="btn btn-primary" type="submit" disabled={!ko}>{t('search.go')}</button>
+          <button className="btn" type="submit" disabled={!ko}>{t('search.go')}</button>
         </div>
       </form>
       {hits && hits.length === 0 && <span className="hint">{t('search.none')}</span>}
       {hits && hits.map((h) => (
-        <button key={h.id} className="btn" style={{ justifyContent: 'space-between' }} onClick={() => onPick(h)}>
-          <span className="mono">k.č. {h.broj}</span>
-          <span className="muted mono" style={{ fontSize: 13 }}>{fmtArea(h.area_m2)}</span>
+        <button key={h.id} type="button" className="btn alt between" onClick={() => onPick(h)}>
+          <span>k.č. {h.broj}</span>
+          <span className="muted">{fmtArea(h.area_m2)}</span>
           {actionLabel && <span>{actionLabel}</span>}
         </button>
       ))}
@@ -56,8 +56,8 @@ export function SearchOverlay({ kos, onClose, onPick }: { kos: Ko[]; onClose: ()
   return (
     <section className="overlay" role="dialog" aria-modal="true" aria-label={t('search.title')}>
       <div className="overlay-head">
-        <button onClick={onClose} aria-label={t('common.back')} className="round-btn soft"><Icon name="back" width={2.5} /></button>
-        <div className="t"><span className="k">{t('search.ko')} · k.č.</span><h2>{t('search.title')}</h2></div>
+        <button onClick={onClose} aria-label={t('common.back')} className="sq"><Icon name="back" /></button>
+        <div className="t"><h1>{t('search.title')}</h1></div>
       </div>
       <div className="overlay-body">
         <ParcelFinder kos={kos} onPick={(h) => onPick(h.id)} />
