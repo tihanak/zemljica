@@ -72,6 +72,7 @@ export interface Parcel {
   id: number; broj: string; area_m2: number; land_use: LandUse[]; ko_id: number; ko_name: string; data_updated: string | null;
   geometry: GeoJSON.MultiPolygon; lng: number; lat: number; buildings: string[]; listing: ParcelListing | null;
   interest_count: number; i_am_interested: boolean; offline?: boolean;
+  open_to_sell?: { id: string; name: string; exchange: boolean }[]; my_land?: { mode: LandMode; min_price_eur: number | null; exchange: boolean } | null;
 }
 export interface Ko { id: number; name: string; data_updated: string | null; west: number; south: number; east: number; north: number; parcels: number }
 export interface LiveListing { id: string; kind: 'zemljiste' | 'kuca'; land_type: LandType; geometry: GeoJSON.Geometry; title: string; price_eur: number; lng: number; lat: number; parcel_id: number; parcel_ids: number[]; area_m2: number; use: string | null }
@@ -86,11 +87,27 @@ export interface Listing {
   documents: { id: string; doc_type: 'osobna' | 'zk_izvadak' | 'punomoc'; file_name: string; uploaded_at: string }[];
 }
 export interface ConversationSummary {
-  id: string; listing_id: string; listing_title: string; price_eur: number; land_type: LandType; i_am_owner: boolean; other_name: string;
+  id: string; listing_id: string | null; parcel_id?: number | null; private?: boolean; ended_at?: string | null; listing_title: string; price_eur: number | null; land_type: LandType; i_am_owner: boolean; other_name: string;
   parcel_broj: string; last_body: string; last_at: string; unread: number; reply_due: string | null;
 }
 export interface Message { id: string; body: string; created_at: string; read_at: string | null; mine: boolean }
-export interface Conversation { id: string; listing_id: string; listing_title: string; price_eur: number; land_type: LandType; i_am_owner: boolean; other_name: string; messages: Message[] }
+export interface Conversation {
+  id: string; listing_id: string | null; listing_title: string; price_eur: number | null; land_type: LandType; i_am_owner: boolean; other_name: string; messages: Message[];
+  parcel_id?: number | null; private?: boolean; ended_at?: string | null; blocked?: boolean; i_blocked?: boolean;
+}
 export interface SavedSearch { id: string; name: string; kind: string | null; land_use: string | null; land_type: LandType | null; max_price: number | null; area: GeoJSON.Polygon | null; matches: number; created_at: string }
 export interface Notification { id: string; kind: string; title: string; listing_id: string | null; parcel_id: number | null; read_at: string | null; created_at: string }
 export interface Favorite { id: number; broj: string; area_m2: number; ko_name: string; geometry: GeoJSON.Geometry; price_eur: number | null; land_type: LandType | null; owner_name: string | null }
+
+// ---- tržište (prema Ivanovoj Zemljici) ----
+export type LandMode = 'curious' | 'private' | 'public';
+export interface MyLand { id: string; parcel_id: number; mode: LandMode; min_price_eur: number | null; exchange: boolean; created_at: string; broj: string; area_m2: number; ko_name: string; use: string | null; geometry: GeoJSON.Geometry; interested: number; demand: string | null; pending: number }
+export interface LandDemand { requests: string | null; trend: 'up' | 'down' | 'flat' | null; interested: number }
+export interface BuyerRequest { id: string; name: string; ko_id: number | null; ko_name: string | null; min_area_m2: number | null; max_area_m2: number | null; budget_eur: number | null; land_type: LandType | null; note: string; include_private: boolean; share_demand: boolean; paused: boolean; created_at: string; area: GeoJSON.Polygon | null }
+export interface RequestMatches {
+  listings: { id: string; title: string; price_eur: number; land_type: LandType; parcel_id: number; broj: string; ko_name: string }[];
+  marks: { land_id: string; parcel_id: number; broj: string; area_m2: number; ko_name: string; owner_name: string; exchange: boolean }[];
+  private: { land_id: string; ko_name: string; approx_area_m2: number; land_type: LandType; exchange: boolean; inquiry_status: 'pending' | 'accepted' | 'declined' | null; conversation_id: string | null }[];
+}
+export interface PrivateInquiry { id: string; note: string; budget_from: number | null; budget_to: number | null; status: 'pending' | 'accepted' | 'declined'; conversation_id: string | null; created_at: string; parcel_id: number; broj: string; ko_name: string; buyer_name: string; land_type: LandType | null; min_area_m2: number | null; max_area_m2: number | null }
+export interface Offer { id: string; price_eur: number; conditions: string; expires_at: string | null; status: 'open' | 'accepted' | 'declined' | 'withdrawn' | 'replaced' | 'expired'; created_at: string; responded_at: string | null; mine: boolean }

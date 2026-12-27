@@ -41,9 +41,8 @@ export async function authRoutes(app: FastifyInstance) {
     if (!u) throw new HttpError(401, 'Prijavi se ponovno');
     const unread = await one<{ n: number }>(
       `SELECT count(*)::int AS n FROM message m
-       JOIN conversation c ON c.id = m.conversation_id
-       JOIN listing l ON l.id = c.listing_id
-       WHERE m.read_at IS NULL AND m.sender_id <> $1 AND (c.buyer_id = $1 OR l.owner_id = $1)`,
+       JOIN conversation_v c ON c.id = m.conversation_id
+       WHERE m.read_at IS NULL AND m.sender_id <> $1 AND (c.buyer_id = $1 OR c.owner_id = $1)`,
       [req.user.id],
     );
     const notes = await one<{ n: number }>('SELECT count(*)::int AS n FROM notification WHERE user_id = $1 AND read_at IS NULL', [req.user.id]);

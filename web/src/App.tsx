@@ -12,6 +12,7 @@ import { SellScreen, NewListingScreen, ListingScreen } from './screens/SellScree
 import { MessagesScreen, ConversationScreen } from './screens/MessagesScreens';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { AdminScreen } from './screens/AdminScreen';
+import { MarketScreen } from './screens/MarketScreen';
 
 function BottomNav() {
   const t = useT();
@@ -58,6 +59,7 @@ function Shell() {
           <Route path="/poruke/:id" element={<ConversationScreen />} />
           <Route path="/profil" element={<ProfileScreen />} />
           <Route path="/admin" element={<AdminScreen />} />
+          <Route path="/trziste" element={<MarketScreen />} />
         </Routes>
       </main>
       {!inThread && !intro && <BottomNav />}

@@ -75,3 +75,34 @@ export async function parcelTaken(parcelIds: number[], exceptListingId?: string)
        AND ($2::uuid IS NULL OR l.id <> $2) LIMIT 1`, [parcelIds, exceptListingId ?? null]);
   return r?.broj ?? null;
 }
+
+/**
+ * Vlasnik je javno označio da je otvoren za prodaju (bez oglasa i cijene):
+ * javi onima koji prate česticu i čija spremljena pretraga uključuje to područje.
+ * Pretraga s najvišom cijenom također dobiva obavijest, jer oznaka nema cijenu.
+ */
+export async function publicMarkLive(ownerLandId: string) {
+  const m = await one<{ user_id: string; parcel_id: number; broj: string; land_type: string }>(
+    `SELECT ol.user_id, p.id AS parcel_id, p.broj, land_type_for('zemljiste', p.land_use->0->>'name') AS land_type
+     FROM owner_land ol JOIN parcel p ON p.id = ol.parcel_id WHERE ol.id = $1 AND ol.mode = 'public'`, [ownerLandId]);
+  if (!m) return;
+  const told = new Set<string>([m.user_id]);
+  const watchers = await q<{ user_id: string }>(
+    `SELECT user_id FROM favorite WHERE parcel_id = $1 UNION SELECT user_id FROM parcel_interest WHERE parcel_id = $1`, [m.parcel_id]);
+  for (const w of watchers) {
+    if (told.has(w.user_id)) continue;
+    told.add(w.user_id);
+    notify(w.user_id, `Vlasnik čestice k.č. ${m.broj} koju pratiš otvoren je za prodaju`, { kind: 'listed', parcelId: m.parcel_id });
+  }
+  const searches = await q<{ user_id: string; name: string }>(
+    `SELECT s.user_id, s.name FROM saved_search s, parcel p
+     WHERE p.id = $1 AND (s.kind IS NULL OR s.kind = 'zemljiste')
+       AND (s.land_type IS NULL OR land_group(s.land_type) = land_group($2))
+       AND (s.land_use IS NULL OR p.land_use->0->>'name' = s.land_use)
+       AND (s.area IS NULL OR ST_Intersects(p.geom, s.area))`, [m.parcel_id, m.land_type]);
+  for (const s of searches) {
+    if (told.has(s.user_id)) continue;
+    told.add(s.user_id);
+    notify(s.user_id, `Za pretragu "${s.name}": vlasnik k.č. ${m.broj} otvoren je za prodaju (bez cijene)`, { kind: 'search_match', parcelId: m.parcel_id });
+  }
+}

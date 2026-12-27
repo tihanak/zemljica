@@ -26,6 +26,7 @@ const paths: Record<string, string> = {
   aerial: 'M3 4h18v16H3zM12 4v16M3 14l4-4 5 5',
   time: 'M3 12a9 9 0 1 0 3-6.7M3 4v4h4M12 7v5l3 2',
   neighbours: 'M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
   camera: 'M4 7h4l2-3h4l2 3h4v12H4zM12 10a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z',
 };
 

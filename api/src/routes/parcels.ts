@@ -43,8 +43,16 @@ async function parcelDetails(id: number, userId?: string) {
   const l = await one(LISTING_FOR_PARCEL, [id]);
   const interest = await one<{ n: number; mine: boolean }>(
     `SELECT count(*)::int AS n, coalesce(bool_or(user_id = $2), false) AS mine FROM parcel_interest WHERE parcel_id = $1`, [id, userId ?? null]);
+  // vlasnici koji su javno otvoreni za prodaju (bez oglasa) i moja vlastita oznaka
+  const sellers = l ? [] : await q<{ id: string; name: string; exchange: boolean }>(
+    `SELECT ol.id, u.display_name AS name, ol.exchange FROM owner_land ol JOIN app_user u ON u.id = ol.user_id
+     WHERE ol.parcel_id = $1 AND ol.mode = 'public' AND ol.user_id IS DISTINCT FROM $2 ORDER BY ol.created_at`, [id, userId ?? null]);
+  const mine = userId ? await one<{ mode: string; min_price_eur: number | null; exchange: boolean }>(
+    'SELECT mode, min_price_eur, exchange FROM owner_land WHERE parcel_id = $1 AND user_id = $2', [id, userId]) : undefined;
   return {
     ...p,
+    open_to_sell: sellers.map((s) => ({ ...s, name: publicName(s.name) })),
+    my_land: mine ?? null,
     interest_count: interest?.n ?? 0,
     i_am_interested: interest?.mine ?? false,
     buildings: p.buildings ?? [],

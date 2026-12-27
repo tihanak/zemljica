@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fmtArea, fmtEur, useT } from '../i18n';
@@ -8,6 +9,7 @@ import { Icon } from '../components/Icon';
 import { AerialCompare } from '../components/AerialCompare';
 import { ComparablePrices } from '../components/ComparablePrices';
 import { Neighbours } from '../components/Neighbours';
+import { ContactSeller, LandPanel } from '../components/LandPanel';
 
 export const titleCase = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 
@@ -63,8 +65,8 @@ function ParcelTools({ parcel: p }: { parcel: Parcel }) {
         <button onClick={() => setTool('time')}><Icon name="time" size={18} />{t('tools.time')}</button>
         <button onClick={() => setTool('neighbours')}><Icon name="neighbours" size={18} />{t('tools.neighbours')}</button>
       </div>
-      {(tool === 'aerial' || tool === 'time') && <AerialCompare geometry={geometry as any} title={title} mode={tool} onClose={() => setTool(null)} />}
-      {tool === 'neighbours' && <Neighbours parcel={p} onClose={() => setTool(null)} />}
+      {(tool === 'aerial' || tool === 'time') && createPortal(<AerialCompare geometry={geometry as any} title={title} mode={tool} onClose={() => setTool(null)} />, document.body)}
+      {tool === 'neighbours' && createPortal(<Neighbours parcel={p} onClose={() => setTool(null)} />, document.body)}
     </>
   );
 }
@@ -77,6 +79,8 @@ export function ParcelSheet({ parcel: p, onClose, onOpen, onSell, onChange }: {
   const nav = useNavigate();
   const { me } = useSession();
   const [busy, setBusy] = useState(false);
+  const [land, setLand] = useState(false);
+  const [contact, setContact] = useState<{ id: string; name: string; exchange: boolean } | null>(null);
   const l = p.listing;
 
   if (l) {
@@ -103,22 +107,33 @@ export function ParcelSheet({ parcel: p, onClose, onOpen, onSell, onChange }: {
     try { onChange(await api<Parcel>(`/api/parcels/${p.id}/interest`, { method: p.i_am_interested ? 'DELETE' : 'PUT' })); } finally { setBusy(false); }
   };
   const facts = [p.land_use[0] && titleCase(p.land_use[0].name), p.buildings[0] && titleCase(p.buildings[0]), `K.O. ${titleCase(p.ko_name)}`].filter(Boolean).join(', ');
+  const sellers = p.open_to_sell ?? [];
+  const reload = async () => { try { onChange(await api<Parcel>(`/api/parcels/${p.id}`)); } catch { /* ostaje staro */ } };
   return (
     <Sheet label={t('parcel.lineOwn', { broj: p.broj, area: fmtArea(p.area_m2) })} onClose={onClose} extra={!p.offline && <FollowButton parcelId={p.id} />}>
-      <h1>{t('map.notForSale')}</h1>
+      <h1>{sellers.length ? t('land.openTitle') : t('map.notForSale')}</h1>
       <p className="line">{t('parcel.lineOwn', { broj: p.broj, area: fmtArea(p.area_m2) })}<br />{facts}</p>
       {p.offline ? <p className="hint">{t('parcel.offline')}</p> : (
         <>
+          {sellers.map((x) => (
+            <div key={x.id} className="row between seller">
+              <span>{t('land.openBy', { name: x.name })}{x.exchange && <small>{t('land.exchangeToo')}</small>}</span>
+              <button className="btn" onClick={() => setContact(x)}>{t('parcel.contact', { name: x.name.split(' ')[0] })}</button>
+            </div>
+          ))}
           <div className="row pair">
             <button className="btn" onClick={onSell}>{t('parcel.ownerCta')}</button>
             <button className="btn alt" onClick={interest} disabled={busy} aria-pressed={p.i_am_interested}>{p.i_am_interested ? t('parcel.interested') : t('parcel.interest')}</button>
           </div>
           <p className="hint">{p.interest_count > 0 && <b>{t('parcel.interestCount', { n: p.interest_count })}. </b>}{t('parcel.interestHint')}</p>
+          <button className="link" onClick={() => (me ? setLand(true) : nav('/profil?next=/'))}>{p.my_land ? t('land.mine', { mode: t(`land.mode.${p.my_land.mode}`).toLowerCase() }) : t('land.noListing')}</button>
           <ComparablePrices parcelId={p.id} compact />
           <ParcelTools parcel={p} />
         </>
       )}
       <a className="hint" href="https://oss.uredjenazemlja.hr/" target="_blank" rel="noreferrer">{t('parcel.official')}</a>
+      {land && createPortal(<LandPanel parcel={p} onClose={() => setLand(false)} onChange={reload} />, document.body)}
+      {contact && createPortal(<ContactSeller seller={contact} parcel={p} onClose={() => setContact(null)} />, document.body)}
     </Sheet>
   );
 }

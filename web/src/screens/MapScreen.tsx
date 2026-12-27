@@ -19,6 +19,7 @@ import { ParcelDetail, type DetailStep } from './ParcelDetail';
 import { SearchOverlay } from './SearchOverlay';
 import { RadiusBar } from '../components/RadiusSearch';
 import { circle } from '../lib/explore';
+import { AREA_KEY } from './MarketScreen';
 
 // Vite ne prepoznaje automatski MapLibre worker, pa mu dajemo izravan URL.
 maplibregl.setWorkerUrl(workerUrl);
@@ -79,6 +80,8 @@ export function MapScreen({ active }: { active: boolean }) {
   const [zoneOn, setZoneOn] = useState(false);
   // krug pretrage oko središta karte (polumjer u metrima; null = isključeno)
   const [radius, setRadius] = useState<number | null>(null);
+  // karta potražnje: javne oznake kupnje i prodaje u ćelijama 500 m
+  const [demandOn, setDemandOn] = useState(false);
 
   const koHere = kos
     .filter((k) => center.lng >= k.west && center.lng <= k.east && center.lat >= k.south && center.lat <= k.north)
@@ -142,7 +145,7 @@ export function MapScreen({ active }: { active: boolean }) {
       attributionControl: false,
       style: {
         version: 8,
-        sources: { ...sources, sale: { type: 'geojson', data: EMPTY }, marks: { type: 'geojson', data: EMPTY }, sel: { type: 'geojson', data: EMPTY }, me: { type: 'geojson', data: EMPTY }, area: { type: 'geojson', data: EMPTY }, radius: { type: 'geojson', data: EMPTY }, offline: { type: 'geojson', data: EMPTY } },
+        sources: { ...sources, sale: { type: 'geojson', data: EMPTY }, marks: { type: 'geojson', data: EMPTY }, sel: { type: 'geojson', data: EMPTY }, me: { type: 'geojson', data: EMPTY }, area: { type: 'geojson', data: EMPTY }, radius: { type: 'geojson', data: EMPTY }, demand: { type: 'geojson', data: EMPTY }, offline: { type: 'geojson', data: EMPTY } },
         layers: [
           { id: 'bg', type: 'background', paint: { 'background-color': C.road } },
           ...(brand.basemap ? [{ id: 'base', type: 'raster' as const, source: 'base', paint: { 'raster-opacity': 0.5, 'raster-saturation': -0.6 } }] : []),
@@ -157,6 +160,7 @@ export function MapScreen({ active }: { active: boolean }) {
             id: 'parcels-line', type: 'line', ...src('parcels'),
             paint: { 'line-color': C.hedge, 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 0.5, 18, 1.8] },
           } as any,
+          { id: 'demand-fill', type: 'fill', source: 'demand', paint: { 'fill-color': ['case', ['>', ['get', 'buy'], ['get', 'sell']], '#2f6fb3', ['>', ['get', 'sell'], ['get', 'buy']], '#d2552b', '#7a6aa8'], 'fill-opacity': ['min', 0.55, ['+', 0.18, ['*', 0.08, ['+', ['get', 'buy'], ['get', 'sell']]]]] } },
           { id: 'sale-fill', type: 'fill', source: 'sale', paint: { 'fill-color': ['get', 'color'] } },
           { id: 'sale-line', type: 'line', source: 'sale', paint: { 'line-color': ['get', 'line'], 'line-width': 1.4 } },
           { id: 'marks-line', type: 'line', source: 'marks', filter: ['==', ['geometry-type'], 'LineString'], minzoom: MARKS_ZOOM, paint: { 'line-color': ['get', 'color'], 'line-width': metres } },
@@ -291,6 +295,18 @@ export function MapScreen({ active }: { active: boolean }) {
     const fs: GeoJSON.Feature[] = radius ? [{ type: 'Feature', properties: {}, geometry: circle(c, radius) }, { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } }] : [];
     onStyle(m, () => (m.getSource('radius') as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: fs }));
   }, [radius, center.lng, center.lat]);
+  // ---- karta potražnje (javne oznake, bez privatnih područja) ----
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    if (!demandOn) { onStyle(m, () => (m.getSource('demand') as GeoJSONSource | undefined)?.setData(EMPTY)); return; }
+    const b = m.getBounds();
+    const bb = [b.getWest(), b.getSouth(), Math.min(b.getEast(), b.getWest() + 1.4), Math.min(b.getNorth(), b.getSouth() + 1.4)].map((n) => n.toFixed(5)).join(',');
+    api<{ buy: number; sell: number; geometry: GeoJSON.Polygon }[]>(`/api/demand/cells?bbox=${bb}`).then((cells) => onStyle(m, () => (m.getSource('demand') as GeoJSONSource | undefined)?.setData({
+      type: 'FeatureCollection', features: cells.map((c) => ({ type: 'Feature', geometry: c.geometry, properties: { buy: c.buy, sell: c.sell } })),
+    }))).catch(() => {});
+  }, [demandOn, center.lng, center.lat, center.zoom]);
+
   /** Uključi krug i približi kartu tako da cijeli stane na ekran. */
   const toggleRadius = () => {
     if (radius) { setRadius(null); return; }
@@ -439,6 +455,11 @@ export function MapScreen({ active }: { active: boolean }) {
                 {area && <button className="btn alt" onClick={() => setArea(null)}>{t('map.areaClear')}</button>}
               </div>
             )}
+            {!selling && area && (
+              <button className="btn alt" onClick={() => { try { sessionStorage.setItem(AREA_KEY, JSON.stringify(area)); } catch { /* */ } nav(me ? '/trziste?novi=1' : `/profil?next=${encodeURIComponent('/trziste?novi=1')}`); }}>
+                <Icon name="hand" size={20} />{t('market.requestHere')}
+              </button>
+            )}
             <small className="map-source">{t('map.attribution')}{dataDate ? ` (${t('map.dataDate', { date: fmtDate(dataDate) })})` : ''}</small>
           </div>
         )}
@@ -497,6 +518,13 @@ export function MapScreen({ active }: { active: boolean }) {
                 <input type="checkbox" checked={offlineSim} onChange={(e) => { setOfflineSim(e.target.checked); setSel(null); }} /> {t('layers.offlineTry')}
               </label>
             )}
+          </div>
+          <div className="card">
+            <b><Icon name="user" size={18} /> {t('layers.demand')}</b>
+            <label className="row" style={{ gap: 8, fontSize: 14 }}>
+              <input type="checkbox" checked={demandOn} onChange={(e) => setDemandOn(e.target.checked)} /> {t('layers.demandText')}
+            </label>
+            {demandOn && <span className="hint"><span style={{ color: '#2f6fb3' }}>■</span> {t('layers.demandBuy')} <span style={{ color: '#d2552b' }}>■</span> {t('layers.demandSell')}</span>}
           </div>
           <div className="card">
             <b><Icon name="layers" size={18} /> {t('layers.zone')}</b>

@@ -37,34 +37,36 @@ export async function messageRoutes(app: FastifyInstance) {
 
   app.get('/api/conversations', { preHandler: requireUser }, async (req) => {
     const rows = await q(
-      `SELECT c.id, c.listing_id, l.title AS listing_title, l.price_eur, l.land_type,
-              (l.owner_id = $1) AS i_am_owner,
-              CASE WHEN l.owner_id = $1 THEN bu.display_name ELSE ow.display_name END AS other_name,
-              (SELECT p.broj FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id ORDER BY p.broj LIMIT 1) AS parcel_broj,
+      `SELECT c.id, c.listing_id, c.parcel_id, c.private, c.ended_at, c.title AS listing_title, c.price_eur, c.land_type,
+              (c.owner_id = $1) AS i_am_owner,
+              CASE WHEN c.owner_id = $1 THEN bu.display_name ELSE ow.display_name END AS other_name,
+              c.parcel_broj,
               last.body AS last_body, last.created_at AS last_at,
               (SELECT count(*)::int FROM message m WHERE m.conversation_id = c.id AND m.sender_id <> $1 AND m.read_at IS NULL) AS unread,
               last.sender_id AS last_sender,
               -- 7. Rok za odgovor: vlasnik vidi do kada bi trebao odgovoriti (48 sati od kupčeve poruke)
-              CASE WHEN l.owner_id = $1 AND last.sender_id <> $1 THEN last.created_at + interval '48 hours' END AS reply_due
-       FROM conversation c
-       JOIN listing l ON l.id = c.listing_id
+              CASE WHEN c.owner_id = $1 AND last.sender_id <> $1 THEN last.created_at + interval '48 hours' END AS reply_due
+       FROM conversation_v c
        JOIN app_user bu ON bu.id = c.buyer_id
-       JOIN app_user ow ON ow.id = l.owner_id
+       JOIN app_user ow ON ow.id = c.owner_id
        JOIN LATERAL (SELECT body, created_at, sender_id FROM message m WHERE m.conversation_id = c.id ORDER BY created_at DESC LIMIT 1) last ON true
-       WHERE c.buyer_id = $1 OR l.owner_id = $1
+       WHERE c.buyer_id = $1 OR c.owner_id = $1
        ORDER BY last.created_at DESC`,
       [req.user.id],
     );
     return rows.map(({ last_sender, ...r }) => ({ ...r, other_name: publicName(r.other_name) }));
   });
 
+  /** Sudionik razgovora (kupac ili vlasnik), s oglasom ili bez njega. */
   async function participant(convId: string, userId: string) {
     const c = await one(
-      `SELECT c.*, l.owner_id, l.title AS listing_title, l.price_eur, l.land_type, bu.display_name AS buyer_name, ow.display_name AS owner_name
-       FROM conversation c JOIN listing l ON l.id = c.listing_id
-       JOIN app_user bu ON bu.id = c.buyer_id JOIN app_user ow ON ow.id = l.owner_id
+      `SELECT c.*, c.title AS listing_title, bu.display_name AS buyer_name, ow.display_name AS owner_name,
+              EXISTS (SELECT 1 FROM user_block b WHERE (b.user_id = c.owner_id AND b.blocked_id = c.buyer_id) OR (b.user_id = c.buyer_id AND b.blocked_id = c.owner_id)) AS blocked,
+              EXISTS (SELECT 1 FROM user_block b WHERE b.user_id = $2 AND b.blocked_id = CASE WHEN c.owner_id = $2 THEN c.buyer_id ELSE c.owner_id END) AS i_blocked
+       FROM conversation_v c
+       JOIN app_user bu ON bu.id = c.buyer_id JOIN app_user ow ON ow.id = c.owner_id
        WHERE c.id = $1`,
-      [convId],
+      [convId, userId],
     );
     if (!c) throw notFound('Razgovor nije pronađen');
     if (c.buyer_id !== userId && c.owner_id !== userId) throw forbidden();
@@ -86,6 +88,12 @@ export async function messageRoutes(app: FastifyInstance) {
       listing_title: c.listing_title,
       price_eur: c.price_eur,
       land_type: c.land_type,
+      parcel_id: c.parcel_id,
+      parcel_broj: c.parcel_broj,
+      private: c.private,
+      ended_at: c.ended_at,
+      blocked: c.blocked,
+      i_blocked: c.i_blocked,
       i_am_owner: iAmOwner,
       other_name: publicName(iAmOwner ? c.buyer_name : c.owner_name),
       messages,
@@ -96,6 +104,8 @@ export async function messageRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const { body } = Body.parse(req.body);
     const c = await participant(id, req.user.id);
+    if (c.blocked) throw forbidden('Razgovor je blokiran');
+    if (c.ended_at) throw badRequest('Razgovor je završen');
     const m = await one(
       'INSERT INTO message (conversation_id, sender_id, body) VALUES ($1, $2, $3) RETURNING id, body, created_at, read_at, true AS mine',
       [id, req.user.id, body],

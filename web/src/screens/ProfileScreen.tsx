@@ -78,6 +78,7 @@ export function ProfileScreen() {
         {me && (
           <div className="card">
             <span>{me.email}</span>
+            <Link className="btn" to="/trziste">{t('market.title')}</Link>
             {me.role === 'admin' && <Link className="btn" to="/admin">{t('profile.admin')}</Link>}
             <button className="btn alt" onClick={logout}>{t('auth.logout')}</button>
             {DEMO && <button className="btn alt" onClick={async () => { (await import('../lib/demo')).resetDemo(); location.reload(); }}>{t('demo.reset')}</button>}
