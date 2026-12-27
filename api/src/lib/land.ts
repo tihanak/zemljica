@@ -11,8 +11,23 @@ const LAND = new Set<string>(['maslinik', 'vocnjak', 'vinograd', 'oranica', 'liv
 /** Dijelovi zgrade (posebni dijelovi nekretnine): na jednoj čestici ih može biti više. */
 const UNITS = new Set<string>(['stan', 'poslovni', 'garaza']);
 export const isUnit = (t: string) => UNITS.has(t);
+export const isLand = (t: string) => LAND.has(t);
+/** Prodaja ili najam (kod zemljišta zakup). */
+export const Deal = z.enum(['prodaja', 'najam']);
+export type Deal = z.infer<typeof Deal>;
+/** Najniža dopuštena cijena: godišnji zakup male čestice može biti i nekoliko eura. */
+export const MIN_PRICE: Record<Deal, number> = { prodaja: 100, najam: 1 };
+/** Cijena za obavijesti i dijeljenje: najam je mjesečan, a zakup zemljišta godišnji. */
+export const priceText = (n: number, deal: string, type: string) =>
+  `${new Intl.NumberFormat('hr-HR').format(n)} €${deal === 'najam' ? (LAND.has(type) ? ' godišnje' : ' mjesečno') : ''}`;
+/** Uvjeti najma. Polja su dogovor vlasnika i najmoprimca, pa nijedno nije obavezno. */
+export const Rent = z.object({
+  deposit_eur: z.number().int().min(0).max(10_000_000),
+  available_from: z.string().date(),
+  min_months: z.number().int().min(1).max(1200),
+}).partial().strict();
 export const kindOf = (t: LandType) => (LAND.has(t) ? 'zemljiste' : t === 'kuca' ? 'kuca' : 'nekretnina');
-/** Zakon o energetskoj učinkovitosti u zgradarstvu (NN 155/25, čl. 14.): oglas za prodaju mora imati energetski razred. */
+/** Zakon o energetskoj učinkovitosti u zgradarstvu (NN 155/25, čl. 14.): oglas za prodaju, najam i zakup mora imati energetski razred. */
 export const needsEnergy = (t: string) => !LAND.has(t) && t !== 'garaza';
 
 /** "Obiđi među": vlasnikov opis pojedine strane. `dir` je strana svijeta 0-7 (0 = sjever). */

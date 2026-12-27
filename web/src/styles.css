@@ -496,3 +496,24 @@ button.link { background: none; border: 0; padding: 0; color: var(--ink); text-d
 @media (max-width: 359px) { .filters .grid2 { grid-template-columns: minmax(0, 1fr); } .map-search small { display: none; } }
 
 .sheet button.link, .paint-form button.link { color: inherit; }
+
+/* ---- kupnja ili najam ---- */
+.deal { display: flex; flex: none; border: 2px solid var(--ink); border-radius: 4px; overflow: hidden; background: var(--white); }
+.deal button { flex: 1 0 auto; text-align: center; min-height: 42px; padding: 0 13px; font: 700 16px/1 var(--font-sans); color: var(--ink); }
+.deal button[aria-pressed="true"] { background: var(--ink); color: var(--white); }
+.deal button:focus-visible { outline-offset: -4px; }
+.sheet .deal { max-width: 340px; }
+.where.browse { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; }
+.where.browse h1 { font-size: 30px; }
+.where.browse .deal { grid-row: 1 / 3; grid-column: 2; align-self: center; }
+.where.browse p { grid-row: 2; text-align: left; margin-top: -4px; }
+.where.browse .map-search { grid-column: 1 / -1; }
+.map-wrap:has(.where.browse) .map-tools, .map-wrap:has(.where.browse) .offline-badge { top: 148px; }
+.map-wrap:has(.where.browse) .zone-note { top: 196px; }
+@media (max-width: 359px) { .where.browse h1 { font-size: 25px; } .deal button { padding: 0 10px; font-size: 15px; } }
+/* nizak prozor (mobitel u aplikaciji s vlastitim trakama): karti ostaje više mjesta */
+@media (max-height: 620px) {
+  .land-bar { height: 44px; }
+  .land-bar button { padding-top: 7px; gap: 2px; font-size: 17px; }
+  .map-wrap .map-tools { flex-direction: row; gap: 6px; }
+}

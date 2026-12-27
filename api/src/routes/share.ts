@@ -2,10 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { one } from '../db.js';
 import { publicName } from '../lib/auth.js';
-import { isUnit } from '../lib/land.js';
+import { isLand, isUnit, priceText } from '../lib/land.js';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-const eur = (n: number) => new Intl.NumberFormat('hr-HR').format(n) + ' €';
 
 /** Boja zemlje i teksta na njoj, kao u web/src/brand.ts. */
 const LAND: Record<string, [string, string]> = {
@@ -35,7 +34,7 @@ export async function shareRoutes(app: FastifyInstance) {
   app.get('/o/:id', async (req, reply) => {
     const { id } = z.object({ id: z.string().uuid() }).safeParse(req.params).data ?? { id: '' };
     const l = id ? await one(
-      `SELECT l.id, l.title, l.price_eur, l.owner_quote, l.land_type, l.property, u.display_name,
+      `SELECT l.id, l.title, l.deal, l.price_eur, l.owner_quote, l.land_type, l.property, u.display_name,
               (SELECT ST_AsGeoJSON(ST_Union(p.geom), 6)::json FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id) AS geometry,
               (SELECT string_agg(p.broj, ', ' ORDER BY p.broj) FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id) AS brojevi,
               (SELECT min(p.id) FROM listing_parcel lp JOIN parcel p ON p.id = lp.parcel_id WHERE lp.listing_id = l.id) AS parcel_id,
@@ -45,16 +44,17 @@ export async function shareRoutes(app: FastifyInstance) {
        FROM live_listing l JOIN app_user u ON u.id = l.owner_id WHERE l.id = $1`, [id]) : null;
     reply.type('text/html; charset=utf-8');
     if (!l) return reply.status(404).send('<!DOCTYPE html><meta charset="utf-8"><title>zemljica</title><p style="font-family:sans-serif;padding:24px">Ovaj oglas više nije aktivan.</p>');
+    const price = priceText(l.price_eur, l.deal, l.land_type), offers = l.deal !== 'najam' ? 'prodaje' : isLand(l.land_type) ? 'daje u zakup' : 'iznajmljuje';
     const land = LAND[l.land_type] ?? LAND.livada;
     // kod stana ili prostora kupca zanima njegova površina, a ne površina čestice
     const m2 = isUnit(l.land_type) ? Number(l.property?.living_m2 ?? 0) : Number(l.area);
     const area = m2 ? `${new Intl.NumberFormat('hr-HR').format(Math.round(m2))} m²` : '';
     const origin = `${req.protocol}://${req.headers.host}`;
     const img = l.photo ? `${origin}/api/listings/${l.id}/photos/${l.photo}` : '';
-    const desc = `${l.owner_quote ? `„${l.owner_quote}” ` : ''}k.č. ${l.brojevi}, ${l.ko}${area && ` · ${area}`} · ${eur(l.price_eur)}`;
+    const desc = `${l.owner_quote ? `„${l.owner_quote}” ` : ''}k.č. ${l.brojevi}, ${l.ko}${area && ` · ${area}`} · ${price}`;
     return reply.send(`<!DOCTYPE html><html lang="hr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(l.title)} · zemljica</title>
-<meta property="og:title" content="${esc(l.title)} · ${esc(eur(l.price_eur))}"><meta property="og:description" content="${esc(desc)}">
+<meta property="og:title" content="${esc(l.title)} · ${esc(price)}"><meta property="og:description" content="${esc(desc)}">
 <meta property="og:type" content="website"><meta property="og:url" content="${esc(origin + '/o/' + l.id)}">${img ? `<meta property="og:image" content="${esc(img)}">` : ''}
 <style>@font-face{font-family:"Sofia Sans";font-weight:1 1000;src:url(/fonts/sofia-sans-latin-ext.woff2);unicode-range:U+0100-02BA,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C4}
 @font-face{font-family:"Sofia Sans";font-weight:1 1000;src:url(/fonts/sofia-sans-latin.woff2);unicode-range:U+0000-00FF,U+2000-206F,U+20AC,U+2212}
@@ -68,11 +68,11 @@ a.b{display:block;text-align:center;background:#12222E;color:#fff;font-weight:70
 <body><header><img src="/logo/znak.svg" alt="" width="46" height="50"><span><img src="/logo/natpis.svg" alt="zemljica by Landkin" height="30"><img src="/logo/slogan.svg" alt="Stavi šapu na svoju zemljicu" height="25"></span></header><main>
 ${img ? `<img src="${esc(img)}" alt="">` : ''}
 ${l.owner_quote ? `<p class="q">„${esc(l.owner_quote)}”</p>` : ''}
-<div class="p">${esc(eur(l.price_eur))}</div>
+<div class="p">${esc(price)}</div>
 <h1>${esc(l.title)}</h1>
 <div>k.č. ${esc(l.brojevi)}, K.O. ${esc(l.ko)}${area && `, ${esc(area)}`}</div>
 <svg viewBox="0 0 1000 1000" role="img" aria-label="Oblik čestice"><path d="${shapePath(l.geometry)}" fill="#fff" stroke="#12222E" stroke-width="14" stroke-linejoin="round"/></svg>
-<small class="s">${esc(publicName(l.display_name))} prodaje izravno, provjereno vlasništvo. Bez agencije i bez provizije.</small>
+<small class="s">${esc(publicName(l.display_name))} ${offers} izravno, provjereno vlasništvo. Bez agencije i bez provizije.</small>
 <a class="b" href="/?cestica=${esc(l.parcel_id)}&amp;oglas=${esc(l.id)}">Otvori na karti i javi se vlasniku</a>
 <small class="s">Sadrži podatke Državne geodetske uprave.</small>
 </main></body></html>`);

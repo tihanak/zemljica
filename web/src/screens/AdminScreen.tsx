@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { fmtArea, fmtDate, fmtEur, useT } from '../i18n';
+import { priceOf } from '../lib/deal';
+import { fmtArea, fmtDate, useT } from '../i18n';
 import { api, openProtected, type Ko, type Listing, type PublicParcel } from '../lib/api';
 import { useSession } from '../lib/session';
 import { RequireLogin } from '../components/RequireLogin';
@@ -32,7 +33,7 @@ function Queue() {
       {items?.length === 0 && <p className="muted">{t('admin.empty')}</p>}
       {items?.map((l) => (
         <section key={l.id} className="card">
-          <div className="row between"><h3>{l.title}</h3><span>{fmtEur(l.price_eur)}</span></div>
+          <div className="row between"><h3>{l.title}</h3><span>{t(`deal.offer.${l.deal}`)}, {priceOf(l.price_eur, l, t)}</span></div>
           <span><strong>{t(`land.${l.land_type}`)}</strong>{l.unit_label && <> · {t('prop.unit')}: <strong>{l.unit_label}</strong></>}{propertyLine(l.property, t) && ` · ${propertyLine(l.property, t)}`}</span>
           <span>{t('admin.owner')}: <strong>{l.owner.display_name}</strong> · <span>{l.owner.email}</span></span>
           {l.parcels.map((p) => (

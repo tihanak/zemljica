@@ -10,15 +10,17 @@ import { config } from '../config.js';
 import { requireUser } from '../lib/auth.js';
 import { HttpError, badRequest, forbidden, notFound } from '../lib/errors.js';
 import { billing } from '../lib/billing.js';
-import { isUnit, kindOf, LandType, needsEnergy, Property, Sides } from '../lib/land.js';
+import { Deal, isLand, isUnit, kindOf, LandType, MIN_PRICE, needsEnergy, Property, Rent, Sides } from '../lib/land.js';
 import { listingLive, listingSold, parcelTaken, priceChanged } from '../lib/events.js';
 
 const ListingInput = z.object({
+  deal: Deal.default('prodaja'),
   kind: z.enum(['zemljiste', 'kuca', 'nekretnina']).optional(),
   title: z.string().trim().min(3, 'Naslov je prekratak').max(120),
   description: z.string().trim().max(4000).default(''),
-  // cijena je obavezna: bez "cijena na upit" i bez 1 € za izbacivanje na vrh
-  priceEur: z.coerce.number().int().min(100, 'Upiši stvarnu cijenu u eurima (najmanje 100 €)'),
+  // cijena je obavezna: bez "cijena na upit" i bez 1 € za izbacivanje na vrh (checkPrice)
+  priceEur: z.coerce.number().int().positive('Upiši stvarnu cijenu u eurima'),
+  rent: Rent.optional(),
   parcelIds: z.array(z.coerce.number().int()).min(1, 'Odaberi barem jednu česticu').max(20),
   ownerQuote: z.string().trim().max(200).optional(),
   // bez odabira vrijedi način uporabe iz katastra
@@ -40,6 +42,10 @@ const Notes = z.array(z.union([
 ])).max(40);
 const PHOTO_MIME: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
 
+const checkPrice = (n: number, deal: Deal) => {
+  if (n < MIN_PRICE[deal]) throw badRequest(`Upiši stvarnu cijenu u eurima (najmanje ${MIN_PRICE[deal]} €)`);
+};
+
 const NO_LABEL = 'Upiši oznaku stana, prostora ili garaže iz ZK izvatka';
 const takenText = (broj: string, unit: boolean) => (unit ? `Na čestici ${broj} već postoji aktivan oglas za taj dio ili za cijelu česticu` : `Čestica ${broj} već ima aktivan oglas`);
 
@@ -49,7 +55,7 @@ const ALLOWED_MIME = new Set(['application/pdf', 'image/jpeg', 'image/png', 'ima
 /** Oglas s izvedenim stanjem: je li javno vidljiv i do kada traje pretplata. */
 export async function listingView(id: string) {
   return one(
-    `SELECT l.id, l.owner_id, l.kind, l.title, l.description, l.price_eur, l.status, l.review_note, l.verified_at,
+    `SELECT l.id, l.owner_id, l.kind, l.title, l.description, l.deal, l.rent, l.price_eur, l.status, l.review_note, l.verified_at,
             l.owner_quote, l.notes, l.story, l.day, l.land_type, l.property, l.unit_label, l.sides, l.created_at, l.updated_at, l.confirmed_at,
             (SELECT value::int FROM app_setting WHERE key = 'confirm_days') AS confirm_days,
             (SELECT coalesce(json_agg(json_build_object('price_eur', h.price_eur, 'changed_at', h.changed_at) ORDER BY h.changed_at), '[]') FROM listing_price h WHERE h.listing_id = l.id) AS price_history,
@@ -92,6 +98,7 @@ export async function listingRoutes(app: FastifyInstance) {
 
   app.post('/api/listings', { preHandler: requireUser }, async (req) => {
     const body = ListingInput.parse(req.body);
+    checkPrice(body.priceEur, body.deal);
     const found = await q('SELECT id FROM parcel WHERE id = ANY($1)', [body.parcelIds]);
     if (found.length !== new Set(body.parcelIds).size) throw badRequest('Neka od odabranih čestica ne postoji');
     const unit = !!body.landType && isUnit(body.landType);
@@ -99,14 +106,14 @@ export async function listingRoutes(app: FastifyInstance) {
     if (unit && body.parcelIds.length > 1) throw badRequest('Stan, poslovni prostor i garaža mogu biti samo na jednoj čestici');
     // jedan aktivan oglas po čestici ili dijelu zgrade: duplikat tehnički ne može postojati
     await assertTradable(body.parcelIds);
-    const taken = await parcelTaken(body.parcelIds, undefined, unit ? body.unitLabel : null);
+    const taken = await parcelTaken(body.parcelIds, body.deal, undefined, unit ? body.unitLabel : null);
     if (taken) throw new HttpError(409, takenText(taken, unit));
     const id = await tx(async (c) => {
       const r = await c.query(
-        `INSERT INTO listing (owner_id, kind, title, description, price_eur, owner_quote, land_type, property, unit_label)
-         VALUES ($1, $2, $3, $4, $5, $6, coalesce($7, land_type_for($2, (SELECT land_use->0->>'name' FROM parcel WHERE id = ANY($8::bigint[]) ORDER BY area_m2 DESC LIMIT 1))), $9, $10) RETURNING id`,
+        `INSERT INTO listing (owner_id, kind, title, description, price_eur, owner_quote, land_type, property, unit_label, deal, rent)
+         VALUES ($1, $2, $3, $4, $5, $6, coalesce($7, land_type_for($2, (SELECT land_use->0->>'name' FROM parcel WHERE id = ANY($8::bigint[]) ORDER BY area_m2 DESC LIMIT 1))), $9, $10, $11, $12) RETURNING id`,
         [req.user.id, body.landType ? kindOf(body.landType) : body.kind === 'kuca' ? 'kuca' : 'zemljiste', body.title, body.description, body.priceEur, body.ownerQuote || null, body.landType ?? null, body.parcelIds,
-         JSON.stringify(body.property ?? {}), unit ? body.unitLabel : null],
+         JSON.stringify(body.property ?? {}), unit ? body.unitLabel : null, body.deal, JSON.stringify(body.deal === 'najam' ? body.rent ?? {} : {})],
       );
       const lid = r.rows[0].id as string;
       await c.query('INSERT INTO listing_parcel (listing_id, parcel_id) SELECT $1, unnest($2::bigint[]) ON CONFLICT DO NOTHING', [lid, body.parcelIds]);
@@ -122,7 +129,9 @@ export async function listingRoutes(app: FastifyInstance) {
     const body = z.object({
       title: z.string().trim().min(3).max(120).optional(),
       description: z.string().trim().max(4000).optional(),
-      priceEur: z.coerce.number().int().min(100, 'Upiši stvarnu cijenu u eurima (najmanje 100 €)').optional(),
+      priceEur: z.coerce.number().int().positive('Upiši stvarnu cijenu u eurima').optional(),
+      deal: Deal.optional(),
+      rent: Rent.optional(),
       status: z.enum(['paused', 'sold', 'approved']).optional(),
       ownerQuote: z.string().trim().max(200).optional(),
       notes: Notes.optional(),
@@ -133,15 +142,21 @@ export async function listingRoutes(app: FastifyInstance) {
       unitLabel: z.string().trim().max(60).optional(),
       sides: Sides.optional(),
     }).parse(req.body);
-    const type = body.landType ?? (l.land_type as LandType), unit = isUnit(type);
+    const type = body.landType ?? (l.land_type as LandType), unit = isUnit(type), deal = body.deal ?? (l.deal as Deal);
+    const early = ['draft', 'rejected'].includes(l.status);
+    // prodajna cijena nije najamnina, a godišnji zakup nije mjesečni najam: tada povijest cijene počinje iznova
+    const newPrice = deal !== l.deal || (deal === 'najam' && isLand(type) !== isLand(l.land_type));
+    if (newPrice && !early) throw badRequest('Nakon objave ne može se promijeniti nudi li se prodaja, najam ili zakup. Napravi novi oglas.');
+    if (deal !== l.deal && !body.priceEur) throw badRequest('Uz promjenu ponude upiši i novu cijenu');
+    if (body.priceEur) checkPrice(body.priceEur, deal);
     const label = unit ? body.unitLabel ?? l.unit_label : null;
     if (unit && !label) throw badRequest(NO_LABEL);
-    if (type !== l.land_type || label !== l.unit_label) {
+    if (type !== l.land_type || label !== l.unit_label || deal !== l.deal) {
       const parcels = (await q<{ parcel_id: number }>('SELECT parcel_id FROM listing_parcel WHERE listing_id = $1', [id])).map((r) => r.parcel_id);
       if (unit && parcels.length > 1) throw badRequest('Stan, poslovni prostor i garaža mogu biti samo na jednoj čestici');
       // provjereno je vlasništvo baš tog dijela: nakon slanja se ono što se prodaje više ne mijenja
-      if (!['draft', 'rejected'].includes(l.status) && (unit !== isUnit(l.land_type) || label !== l.unit_label)) throw badRequest('Nakon provjere vlasništva ne može se promijeniti što se prodaje. Napravi novi oglas.');
-      const taken = await parcelTaken(parcels, id, label);
+      if (!early && (unit !== isUnit(l.land_type) || label !== l.unit_label)) throw badRequest('Nakon provjere vlasništva ne može se promijeniti što se prodaje. Napravi novi oglas.');
+      const taken = await parcelTaken(parcels, deal, id, label);
       if (taken) throw new HttpError(409, takenText(taken, unit));
     }
     if (body.status) {
@@ -155,16 +170,20 @@ export async function listingRoutes(app: FastifyInstance) {
               notes = coalesce($7::jsonb, notes), story = coalesce($8::jsonb, story),
               day = CASE WHEN $9::text IS NULL THEN day ELSE nullif($9::jsonb, 'null'::jsonb) END,
               land_type = coalesce($10, land_type), sides = coalesce($11::jsonb, sides),
-              kind = coalesce($12, kind), property = coalesce($13::jsonb, property), unit_label = $14, updated_at = now(),
+              kind = coalesce($12, kind), property = coalesce($13::jsonb, property), unit_label = $14, deal = $15,
+              rent = CASE WHEN $15 = 'najam' THEN coalesce($16::jsonb, rent) ELSE '{}' END, updated_at = now(),
               confirmed_at = CASE WHEN $5 = 'approved' THEN now() ELSE confirmed_at END
        WHERE id = $1`,
       [id, body.title ?? null, body.description ?? null, body.priceEur ?? null, body.status ?? null,
        body.ownerQuote ?? null, body.notes ? JSON.stringify(body.notes) : null,
        body.story ? JSON.stringify(body.story) : null, body.day !== undefined ? JSON.stringify(body.day) : null,
        body.landType ?? null, body.sides ? JSON.stringify(body.sides) : null,
-       body.landType ? kindOf(body.landType) : null, body.property ? JSON.stringify(body.property) : null, label],
+       body.landType ? kindOf(body.landType) : null, body.property ? JSON.stringify(body.property) : null, label, deal, body.rent ? JSON.stringify(body.rent) : null],
     );
-    if (body.priceEur && body.priceEur !== l.price_eur) {
+    if (newPrice) {
+      await q('DELETE FROM listing_price WHERE listing_id = $1', [id]);
+      await q('INSERT INTO listing_price (listing_id, price_eur) VALUES ($1, $2)', [id, body.priceEur ?? l.price_eur]);
+    } else if (body.priceEur && body.priceEur !== l.price_eur) {
       await q('INSERT INTO listing_price (listing_id, price_eur) VALUES ($1, $2)', [id, body.priceEur]);
       if (l.status === 'approved') await priceChanged(id, l.price_eur, body.priceEur);
     }
@@ -204,9 +223,9 @@ export async function listingRoutes(app: FastifyInstance) {
     const have = new Set(docs.map((d) => d.doc_type));
     if (!have.has('osobna') || !have.has('zk_izvadak')) throw badRequest('Za provjeru trebaju osobna iskaznica i zemljišnoknjižni izvadak');
     if (isUnit(l.land_type) && !l.property?.living_m2) throw badRequest('Upiši površinu u podatke o nekretnini');
-    if (needsEnergy(l.land_type) && !l.property?.energy) throw badRequest('Upiši energetski razred u podatke o nekretnini. Oglas za prodaju ga po zakonu mora imati.');
+    if (needsEnergy(l.land_type) && !l.property?.energy) throw badRequest('Upiši energetski razred u podatke o nekretnini. Oglas ga po zakonu mora imati, i za prodaju i za najam.');
     const parcels = (await q<{ parcel_id: number }>('SELECT parcel_id FROM listing_parcel WHERE listing_id = $1', [id])).map((r) => r.parcel_id);
-    const taken = await parcelTaken(parcels, id, l.unit_label);
+    const taken = await parcelTaken(parcels, l.deal, id, l.unit_label);
     if (taken) throw new HttpError(409, takenText(taken, isUnit(l.land_type)));
     await q(`UPDATE listing SET status = 'pending_review', review_note = NULL, updated_at = now() WHERE id = $1`, [id]);
     return listingView(id);

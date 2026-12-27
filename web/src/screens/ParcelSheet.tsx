@@ -2,13 +2,15 @@ import { localSaved, toggleLocal } from '../lib/localSaved';
 import { createPortal } from 'react-dom';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { fmtArea, fmtDate, fmtEur, useT } from '../i18n';
+import { fmtArea, fmtDate, useT } from '../i18n';
 import { api, type Listing, type Parcel } from '../lib/api';
 import { isLand, isUnit, kindOf, landStyle, landTypeFor, LAND_TYPES, REALTY_TYPES, UNIT_TYPES, type LandType } from '../lib/land';
 import { fromDraft, propertyLine, type PropertyDraft } from '../lib/property';
+import { dealKey, MIN_PRICE, priceOf, type Deal } from '../lib/deal';
 import { useSession } from '../lib/session';
 import { Icon } from '../components/Icon';
 import { BackButton } from '../components/BackBar';
+import { DealToggle } from '../components/DealFields';
 import { PropertyFields } from '../components/PropertyFields';
 import { AerialCompare } from '../components/AerialCompare';
 import { ComparablePrices } from '../components/ComparablePrices';
@@ -116,8 +118,8 @@ export function ParcelSheet({ parcel: p, back, onClose, onOpen, onSell, onChange
         <div className="bands unit-list">
           {several.map((x) => (
             <button key={x.id} className="band" style={landStyle(x.land_type)} onClick={() => pick(x.id)}>
-              <span className="grow"><b>{t(`land.${x.land_type}`)}</b>{propertyLine(x.property, t) || x.title}</span>
-              <b>{fmtEur(x.price_eur)}</b>
+              <span className="grow"><b>{t(`land.${x.land_type}`)}, {t(dealKey(x, 'deal.sale', 'deal.rent', 'deal.lease'))}</b>{propertyLine(x.property, t) || x.title}</span>
+              <b>{priceOf(x.price_eur, x, t)}</b>
             </button>
           ))}
         </div>
@@ -135,8 +137,8 @@ export function ParcelSheet({ parcel: p, back, onClose, onOpen, onSell, onChange
     const was = l.price_history.length > 1 && l.price_history[0].price_eur > l.price_eur ? l.price_history[0].price_eur : null;
     return (
       <Sheet type={l.land_type} label={l.title} onClose={onClose} back={viaList || !back ? toAll : back} extra={<FollowButton parcelId={p.id} />}>
-        <div className="price">{fmtEur(l.price_eur)}</div>
-        <p className="line">{t('parcel.line', { land: t(`land.${l.land_type}`), area: (isLand(l.land_type) ? '' : propertyLine(l.property, t)) || (unit ? '' : fmtArea(area)), name: first }).replace(', ,', ',')}{was && <>, <s>{t('parcel.priceWas', { price: fmtEur(was) })}</s></>}</p>
+        <div className="price">{priceOf(l.price_eur, l, t)}</div>
+        <p className="line">{t(dealKey(l, 'parcel.line', 'parcel.lineRent', 'parcel.lineLease'), { land: t(`land.${l.land_type}`), area: (isLand(l.land_type) ? '' : propertyLine(l.property, t)) || (unit ? '' : fmtArea(area)), name: first }).replace(', ,', ',')}{was && <>, <s>{t('parcel.priceWas', { price: priceOf(was, l, t) })}</s></>}</p>
         <p className="say">{l.owner_quote ? `„${l.owner_quote}”` : l.title}</p>
         <div className="row pair">
           {unit ? <button className="btn" onClick={() => onOpen('write')}>{t('inquiry.quick')}</button> : <button className="btn" onClick={() => onOpen('walk')}>{t('walk.title')}</button>}
@@ -209,7 +211,7 @@ export function LandPicker({ value, onPick, unitsOnly = false }: { value?: LandT
 }
 
 /** Prodajem: oboji svoju česticu, upiši cijenu i nastavi na provjeru vlasništva. */
-export function PaintSheet({ parcel: p, type, back, onPaint, onClose }: { parcel: Parcel; type: LandType | null; back?: Back; onPaint: (l: LandType | null) => void; onClose: () => void }) {
+export function PaintSheet({ parcel: p, type, deal, onDeal, back, onPaint, onClose }: { parcel: Parcel; type: LandType | null; deal: Deal; onDeal: (d: Deal) => void; back?: Back; onPaint: (l: LandType | null) => void; onClose: () => void }) {
   const t = useT();
   const nav = useNavigate();
   const [price, setPrice] = useState('');
@@ -218,13 +220,14 @@ export function PaintSheet({ parcel: p, type, back, onPaint, onClose }: { parcel
   const [unit, setUnit] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const unitsOnly = !!p.listings?.length;
+  const unitsOnly = !!p.listings?.some((x) => x.deal === deal);
   const line = t('parcel.lineOwn', { broj: p.broj, area: fmtArea(p.area_m2) });
 
   if (!type) {
     return (
       <Sheet label={line} onClose={onClose} back={back}>
         <h1>{t('map.whichLand')}</h1>
+        <DealToggle mode="offer" value={deal} onChange={onDeal} />
         <p className="line">{line}{unitsOnly && <><br />{t('units.only')}</>}</p>
         <LandPicker onPick={onPaint} unitsOnly={unitsOnly} />
       </Sheet>
@@ -238,7 +241,7 @@ export function PaintSheet({ parcel: p, type, back, onPaint, onClose }: { parcel
       const l = await api<Listing>('/api/listings', { body: {
         kind: kindOf(type), landType: type, title: [t(`land.${type}`), property.living_m2 ? fmtArea(property.living_m2) : !isUnit(type) && fmtArea(p.area_m2)].filter(Boolean).join(', '),
         property, unitLabel: isUnit(type) ? unit.trim() : undefined,
-        priceEur: Number(price), ownerQuote: quote.trim() || undefined, parcelIds: [p.id],
+        deal, priceEur: Number(price), ownerQuote: quote.trim() || undefined, parcelIds: [p.id],
       } });
       nav(`/prodajem/${l.id}`);
     } catch (err: any) { setError(err.message); setBusy(false); }
@@ -246,15 +249,15 @@ export function PaintSheet({ parcel: p, type, back, onPaint, onClose }: { parcel
   return (
     <Sheet type={type} label={line} onClose={onClose} back={{ label: t('back.type'), onClick: () => onPaint(null) }}>
       <h1>{t('map.howMuch')}</h1>
-      <p className="line">{t(`land.${type}`)}, {line.charAt(0).toLowerCase() + line.slice(1)}</p>
+      <p className="line">{t(`land.${type}`)}, {t(dealKey({ deal, land_type: type }, 'deal.sale', 'deal.rent', 'deal.lease'))}, {line.charAt(0).toLowerCase() + line.slice(1)}</p>
       <form className="paint-form" onSubmit={create}>
         <PropertyFields type={type} value={prop} onChange={setProp} unitLabel={unit} onUnitLabel={setUnit} only={['living_m2', 'rooms', 'floor', 'use', 'spot']} />
-        <div className="field"><label htmlFor="pp">{t('map.priceLabel')}</label>
+        <div className="field"><label htmlFor="pp">{t(dealKey({ deal, land_type: type }, 'map.priceLabel', 'rent.priceMonth', 'rent.priceYear'))}</label>
           <input id="pp" required inputMode="numeric" autoComplete="off" value={price && Number(price).toLocaleString('hr-HR')} onChange={(e) => setPrice(e.target.value.replace(/\D/g, '').slice(0, 9))} /></div>
         <div className="field"><label htmlFor="pq">{t('map.quoteLabel')}</label>
           <input id="pq" maxLength={200} value={quote} placeholder={t('sell.quotePh')} onChange={(e) => setQuote(e.target.value)} /></div>
         {error && <div className="error" role="alert">{error}</div>}
-        <button className="btn btn-block" disabled={busy || Number(price) < 100}>{t('map.create')}</button>
+        <button className="btn btn-block" disabled={busy || Number(price) < MIN_PRICE[deal]}>{t('map.create')}</button>
       </form>
     </Sheet>
   );

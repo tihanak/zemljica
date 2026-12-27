@@ -1,4 +1,5 @@
-import { fmtEur } from '../i18n';
+import { priceOf, type Deal } from './deal';
+import type { LandType } from './land';
 import { DEMO } from './api';
 import { toast } from './toast';
 
@@ -7,10 +8,10 @@ import { toast } from './toast';
  * Na mobitelu koristi izbornik za dijeljenje, inače kopira u međuspremnik.
  */
 export async function shareListing(
-  l: { id: string; title: string; price_eur: number }, broj: string, ko: string,
+  l: { id: string; title: string; price_eur: number; deal: Deal; land_type: LandType }, broj: string, ko: string,
   t: (k: any, v?: Record<string, string | number>) => string,
 ) {
-  const text = t('share.text', { title: l.title, price: fmtEur(l.price_eur), broj, ko });
+  const text = t('share.text', { title: l.title, price: priceOf(l.price_eur, l, t, true), broj, ko });
   const url = DEMO ? undefined : `${location.origin}/o/${l.id}`;
   try {
     if (!DEMO && navigator.share) { await navigator.share({ title: l.title, text, url }); return; }

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { q, one } from '../db.js';
 import { config } from '../config.js';
 import { badRequest, notFound } from '../lib/errors.js';
+import { Deal } from '../lib/land.js';
 import { publicName, requireUser } from '../lib/auth.js';
 
 /** Prijavljeni korisnik ako je poslan token, inače nitko (javni pozivi). */
@@ -13,7 +14,7 @@ async function optionalUser(req: any): Promise<string | undefined> {
 
 /** Podaci o javnom oglasu na čestici (ako postoji). */
 const LISTING_FOR_PARCEL = `
-  SELECT l.id, l.kind, l.title, l.description, l.price_eur, l.verified_at, u.display_name AS owner_name,
+  SELECT l.id, l.kind, l.title, l.description, l.deal, l.rent, l.price_eur, l.verified_at, u.display_name AS owner_name,
          l.owner_quote, l.notes, l.story, l.day, l.land_type, l.property, l.sides, l.confirmed_at, l.created_at,
          (SELECT coalesce(json_agg(json_build_object('price_eur', h.price_eur, 'changed_at', h.changed_at) ORDER BY h.changed_at), '[]') FROM listing_price h WHERE h.listing_id = l.id) AS price_history,
          (SELECT round(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM r.first_reply - r.first_msg) / 3600)::numeric, 1)
@@ -33,9 +34,9 @@ const LISTING_FOR_PARCEL = `
 
 /** Svi javni oglasi na čestici: jedan za cijelu česticu ili više stanova, prostora i garaža. */
 const LISTINGS_ON_PARCEL = `
-  SELECT l.id, l.title, l.land_type, l.price_eur, l.property
+  SELECT l.id, l.title, l.land_type, l.deal, l.price_eur, l.property
   FROM live_listing l JOIN listing_parcel lp ON lp.listing_id = l.id
-  WHERE lp.parcel_id = $1 ORDER BY l.land_type, l.price_eur, l.id`;
+  WHERE lp.parcel_id = $1 ORDER BY l.deal DESC, l.land_type, l.price_eur, l.id`;
 
 /** `listingId` bira oglas kad ih je na čestici više; bez njega `listing` je popunjen samo ako je oglas jedan. */
 async function parcelDetails(id: number, userId?: string, listingId?: string) {
@@ -49,13 +50,13 @@ async function parcelDetails(id: number, userId?: string, listingId?: string) {
     [id],
   );
   if (!p) return undefined;
-  const listings = await q<{ id: string }>(LISTINGS_ON_PARCEL, [id]);
+  const listings = await q<{ id: string; deal: string }>(LISTINGS_ON_PARCEL, [id]);
   const pick = listings.find((x) => x.id === listingId) ?? (listings.length === 1 ? listings[0] : undefined);
   const l = pick ? await one(LISTING_FOR_PARCEL, [id, pick.id]) : undefined;
   const interest = await one<{ n: number; mine: boolean }>(
     `SELECT count(*)::int AS n, coalesce(bool_or(user_id = $2), false) AS mine FROM parcel_interest WHERE parcel_id = $1`, [id, userId ?? null]);
   // vlasnici koji su javno otvoreni za prodaju (bez oglasa) i moja vlastita oznaka
-  const sellers = listings.length ? [] : await q<{ id: string; name: string; exchange: boolean }>(
+  const sellers = listings.some((x) => x.deal === 'prodaja') ? [] : await q<{ id: string; name: string; exchange: boolean }>(
     `SELECT ol.id, u.display_name AS name, ol.exchange FROM owner_land ol JOIN app_user u ON u.id = ol.user_id
      WHERE ol.parcel_id = $1 AND ol.mode = 'public' AND ol.user_id IS DISTINCT FROM $2 ORDER BY ol.created_at`, [id, userId ?? null]);
   const mine = userId ? await one<{ mode: string; min_price_eur: number | null; exchange: boolean }>(
@@ -152,10 +153,10 @@ export async function parcelRoutes(app: FastifyInstance) {
 
   /** Javni oglasi u području karte (oblik, vrsta zemlje i cijena). */
   app.get('/api/listings/live', async (req) => {
-    const { bbox } = z.object({ bbox: z.string().regex(/^-?[\d.]+(,-?[\d.]+){3}$/) }).parse(req.query);
+    const { bbox, deal } = z.object({ bbox: z.string().regex(/^-?[\d.]+(,-?[\d.]+){3}$/), deal: Deal.default('prodaja') }).parse(req.query);
     const [w, s, e, n] = bbox.split(',').map(Number);
     return q(
-      `SELECT l.id, l.kind, l.land_type, l.title, l.price_eur, l.property,
+      `SELECT l.id, l.kind, l.land_type, l.deal, l.title, l.price_eur, l.property,
               ST_X(ST_PointOnSurface(ST_Union(p.geom))) AS lng, ST_Y(ST_PointOnSurface(ST_Union(p.geom))) AS lat,
               min(p.id) AS parcel_id, sum(p.area_m2) AS area_m2,
               (array_agg(p.land_use->0->>'name' ORDER BY p.area_m2 DESC))[1] AS use, array_to_json(array_agg(p.id ORDER BY p.id)) AS parcel_ids,
@@ -166,10 +167,10 @@ export async function parcelRoutes(app: FastifyInstance) {
        FROM live_listing l
        JOIN listing_parcel lp ON lp.listing_id = l.id
        JOIN parcel p ON p.id = lp.parcel_id
-       WHERE p.geom && ST_MakeEnvelope($1, $2, $3, $4, 4326)
-       GROUP BY l.id, l.kind, l.land_type, l.title, l.price_eur, l.property
+       WHERE l.deal = $5 AND p.geom && ST_MakeEnvelope($1, $2, $3, $4, 4326)
+       GROUP BY l.id, l.kind, l.land_type, l.deal, l.title, l.price_eur, l.property
        LIMIT 500`,
-      [w, s, e, n],
+      [w, s, e, n, deal],
     );
   });
 

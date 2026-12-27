@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fmtDate, fmtEur, useT } from '../i18n';
+import { MIN_PRICE, priceOf } from '../lib/deal';
+import { fmtDate, useT } from '../i18n';
 import { api, type Conversation, type Offer } from '../lib/api';
 import { toast } from '../lib/toast';
 import { Icon } from './Icon';
@@ -38,7 +39,7 @@ export function Offers({ conv, onChanged }: { conv: Conversation; onChanged: () 
       {last && (
         <div className={'offer-card ' + last.status}>
           <div className="row between">
-            <span><small>{last.mine ? t('offer.mine') : t('offer.theirs')}</small><b>{fmtEur(last.price_eur)}</b></span>
+            <span><small>{last.mine ? t('offer.mine') : t('offer.theirs')}</small><b>{priceOf(last.price_eur, conv, t)}</b></span>
             <span className="offer-status">{t(`offer.status.${last.status}`)}</span>
           </div>
           {last.conditions && <p>{last.conditions}</p>}
@@ -55,7 +56,7 @@ export function Offers({ conv, onChanged }: { conv: Conversation; onChanged: () 
             </div>
           )}
           {offers.length > 1 && <details><summary>{t('offer.history', { n: offers.length })}</summary>
-            <ul className="offer-history">{offers.map((o) => <li key={o.id}>{fmtDate(o.created_at)}: {o.mine ? t('offer.me') : t('offer.other')} {fmtEur(o.price_eur)}, {t(`offer.status.${o.status}`).toLowerCase()}</li>)}</ul>
+            <ul className="offer-history">{offers.map((o) => <li key={o.id}>{fmtDate(o.created_at)}: {o.mine ? t('offer.me') : t('offer.other')} {priceOf(o.price_eur, conv, t)}, {t(`offer.status.${o.status}`).toLowerCase()}</li>)}</ul>
           </details>}
         </div>
       )}
@@ -75,9 +76,9 @@ export function Offers({ conv, onChanged }: { conv: Conversation; onChanged: () 
           {error && <div className="error" role="alert">{error}</div>}
           <div className="row pair">
             <button type="button" className="btn alt" onClick={() => setForm(false)}>{t('map.drawCancel')}</button>
-            <button className="btn" disabled={Number(price) < 100}>{t('offer.send')}</button>
+            <button className="btn" disabled={Number(price) < MIN_PRICE[conv.deal]}>{t('offer.send')}</button>
           </div>
-          <span className="hint">{t('offer.nonBinding')}</span>
+          <span className="hint">{t(conv.deal === 'najam' ? 'offer.nonBindingRent' : 'offer.nonBinding')}</span>
         </form>
       )}
     </div>

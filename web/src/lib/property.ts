@@ -50,7 +50,7 @@ const EXTRAS: Record<Realty, string[]> = {
 };
 export const fieldsOf = (t: LandType): PropertyKey[] => (isLand(t) ? [] : FIELDS[t as Realty]);
 export const extrasOf = (t: LandType): string[] => (isLand(t) ? [] : EXTRAS[t as Realty]);
-/** Oglas za prodaju po zakonu mora imati energetski razred (garaže i zemljišta nemaju certifikat). */
+/** Oglas za prodaju, najam i zakup po zakonu mora imati energetski razred (garaže i zemljišta nemaju certifikat). */
 export const needsEnergy = (t: LandType) => fieldsOf(t).includes('energy');
 /** Kuće i stanovi imaju stambenu površinu, a ostalo korisnu. */
 export const areaKey = (t: LandType): MessageKey => (['kuca', 'stan', 'vikendica', 'stara', 'imanje'].includes(t) ? 'prop.living' : 'prop.usable');

@@ -1,4 +1,4 @@
-/** Zemljice na prodaju kao slojevi karte: ploha u boji zemlje, uzorak i mjesto cijene. */
+/** Zemljice na prodaju ili za najam kao slojevi karte: ploha u boji zemlje, uzorak i mjesto cijene. */
 import type { LiveListing } from './api';
 import { DOT_RADIUS, frameAt, isUnit, labelFit, marksOf, markWidth, polygonsOf, plan, type Rings } from './land';
 import { brand } from '../brand';
@@ -31,7 +31,7 @@ function build(l: LiveListing): Built {
     if (m.tris.length) add({ type: 'MultiPolygon', coordinates: m.tris.map((s) => [[...s, s[0]].map(f.from)]) }, 1);
   }
   const { rings, frame } = plan(shapeOf(l));
-  const fit = labelFit(rings, `${l.price_eur.toLocaleString('hr-HR')} €`.length);
+  const fit = labelFit(rings, `${l.price_eur.toLocaleString('hr-HR')} €${l.deal === 'najam' ? '/god.' : ''}`.length);
   const [lng, lat] = frame.from(fit.at);
   const out = { marks, tag: { lng, lat, angle: fit.angle, size: fit.size } };
   if (cache.size > 1500) cache.clear();

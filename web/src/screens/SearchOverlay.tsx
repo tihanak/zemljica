@@ -4,6 +4,8 @@ import { useKept } from '../lib/kept';
 import { fmtArea, useT } from '../i18n';
 import { api, DEMO, type AddressHit, type Ko } from '../lib/api';
 import { LAND_TYPES, landStyle, REALTY_TYPES, type LandType } from '../lib/land';
+import { DealToggle } from '../components/DealFields';
+import type { Deal } from '../lib/deal';
 import { Icon } from '../components/Icon';
 import { FoundList, type FoundParcel } from '../components/ParcelInsights';
 import { isEmpty, parseIntent, type Intent, type Place } from '../lib/intent';
@@ -93,7 +95,7 @@ export function intentQuery(i: Intent, near?: [number, number]) {
   const where = i.place
     ? (i.driveMinutes ? { drive: { lng: i.place.lng, lat: i.place.lat, minutes: i.driveMinutes } } : { near: { lng: i.place.lng, lat: i.place.lat, radiusM: (i.radiusKm ?? 5) * 1000 } })
     : near ? { near: { lng: near[0], lat: near[1], radiusM: 10_000 } } : {};
-  return { ...where, minArea: i.minArea, maxArea: i.maxArea, maxPrice: i.maxPrice, landTypes: i.landTypes, built: i.built, maxSlope: i.maxSlope,
+  return { ...where, deal: i.deal, minArea: i.minArea, maxArea: i.maxArea, maxPrice: i.maxPrice, landTypes: i.landTypes, built: i.built, maxSlope: i.maxSlope,
     minRooms: i.minRooms, minLiving: i.minLiving, maxLiving: i.maxLiving, aspect: i.aspect, amenities: i.amenities, listedOnly: i.listedOnly, sort: i.sort ?? 'best', limit: 30 };
 }
 
@@ -119,6 +121,7 @@ function useIntentChips() {
   return (i: Intent): { key: string; label: string; without: Intent }[] => {
     const cut = (...ks: (keyof Intent)[]) => { const x = { ...i }; ks.forEach((k) => delete x[k]); return x; };
     const out: [string, string | null | false | undefined, Intent][] = [
+      ['deal', i.deal === 'najam' && t('deal.search.najam'), { ...i, deal: 'prodaja' }],
       ['place', i.place && (i.driveMinutes ? t('smart.drive', { n: i.driveMinutes, place: i.place.name }) : t('smart.near', { km: i.radiusKm ?? 5, place: i.place.name })), cut('place', 'driveMinutes', 'radiusKm')],
       ['area', range(i.minArea, i.maxArea), cut('minArea', 'maxArea')],
       ['price', i.maxPrice != null && t('smart.maxPrice', { n: n(i.maxPrice) }), cut('maxPrice')],
@@ -143,7 +146,7 @@ function useIntentChips() {
 }
 
 /** Pametna pretraga (prema Ivanovoj Zemljici): opiši idealnu česticu svojim riječima. */
-function SmartFinder({ kos, near, onPick }: { kos: Ko[]; near?: [number, number]; onPick: Pick }) {
+function SmartFinder({ kos, near, deal, onDeal, onPick }: { deal: Deal; onDeal: (d: Deal) => void; kos: Ko[]; near?: [number, number]; onPick: Pick }) {
   const t = useT();
   const chipsOf = useIntentChips();
   const places: Place[] = kos.map((k) => ({ id: k.id, name: k.name.charAt(0) + k.name.slice(1).toLowerCase().replace(/([ -])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()), lng: (k.west + k.east) / 2, lat: (k.south + k.north) / 2 }));
@@ -153,15 +156,18 @@ function SmartFinder({ kos, near, onPick }: { kos: Ko[]; near?: [number, number]
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const run = useRef(0);
-  const look = async (i: Intent) => {
+  const look = async (found: Intent) => {
     const me = ++run.current;
+    // bez riječi "najam" ili "prodaja" vrijedi ono što je odabrano na karti
+    const i = isEmpty(found) ? found : { ...found, deal: found.deal ?? deal };
+    if (i.deal) onDeal(i.deal);
     setIntent(i); setRes(null); setError(null);
     if (isEmpty(i)) { setBusy(false); return; }
     setBusy(true);
     try { const r = await api<Found>('/api/parcels/find', { body: intentQuery(i, near) }); if (me === run.current) setRes(r); }
     catch (err: any) { if (me === run.current) setError(err.message); } finally { if (me === run.current) setBusy(false); }
   };
-  const clear = () => { run.current++; setText(''); setIntent(null); setRes(null); setError(null); setBusy(false); };
+  const clear = () => { run.current++; onDeal('prodaja'); setText(''); setIntent(null); setRes(null); setError(null); setBusy(false); };
   /** Poništen zadnji kriterij: nema se više što tražiti. */
   const drop = (i: Intent) => (isEmpty(i) ? clear() : look(i));
   const go = (e: React.FormEvent) => { e.preventDefault(); look(parseIntent(text, places)); };
@@ -269,7 +275,7 @@ type Scope = 'near' | 'view' | 'ko' | 'area';
 const AMENITIES = ['school', 'kindergarten', 'shop', 'pharmacy', 'hospital'] as const;
 const num = (v: string) => { const n = Number(v.replace(/\s/g, '').replace(',', '.')); return v.trim() && Number.isFinite(n) ? n : undefined; };
 
-interface Filters { f: Record<string, string>; scope: Scope; types: LandType[]; listed: boolean; pub: boolean }
+interface Filters { deal: Deal; f: Record<string, string>; scope: Scope; types: LandType[]; listed: boolean; pub: boolean }
 const BLANK: Record<string, string> = { radius: '5', tolerance: '10', built: '', aspect: '', axis: '', sort: 'best' };
 /** Brojčana polja redom kao u obrascu, za oznake uključenih filtara. */
 const NUMERIC: [string, MessageKey][] = [['ideal', 'filters.ideal'], ['minArea', 'filters.minArea'], ['maxArea', 'filters.maxArea'], ['minWidth', 'filters.minWidth'], ['minLength', 'filters.minLength'],
@@ -277,8 +283,8 @@ const NUMERIC: [string, MessageKey][] = [['ideal', 'filters.ideal'], ['minArea',
   ['drive', 'filters.drive'], ['maxPrice', 'filters.maxPrice'], ['maxPerM2', 'filters.maxPerM2']];
 
 /** Svi Ivanovi filtri pretrage na jednom mjestu (filters.js i explore.js). */
-function FilterFinder({ kos, near, view, area, onPick, onShow, onDraw, onClearArea }: {
-  kos: Ko[]; near?: [number, number]; view?: [number, number, number, number]; area: [number, number][] | null;
+function FilterFinder({ kos, near, view, area, deal, onDeal, onPick, onShow, onDraw, onClearArea }: {
+  kos: Ko[]; near?: [number, number]; view?: [number, number, number, number]; area: [number, number][] | null; deal: Deal; onDeal: (d: Deal) => void;
   onPick: Pick; onShow: (items: FoundParcel[]) => void; onDraw: () => void; onClearArea: () => void;
 }) {
   const t = useT();
@@ -305,6 +311,7 @@ function FilterFinder({ kos, near, view, area, onPick, onShow, onDraw, onClearAr
     if ((minA != null && maxA != null && minA > maxA) || (minL != null && maxL != null && minL > maxL)) { setError(t('filters.minMax')); return; }
     const amenities = Object.fromEntries(AMENITIES.map((k) => [k, num(f[`am_${k}`] ?? '')]).filter(([, v]) => v != null));
     const body: Record<string, unknown> = {
+      deal: q.deal,
       minArea: ideal != null ? Math.round(ideal * (1 - tol)) : minA, maxArea: ideal != null ? Math.round(ideal * (1 + tol)) : maxA,
       minWidth: num(f.minWidth ?? ''), minLength: num(f.minLength ?? ''), maxSlope: num(f.maxSlope ?? ''), maxRoadM: num(f.maxRoad ?? ''), maxCoastKm: num(f.maxCoast ?? ''),
       maxPrice: num(f.maxPrice ?? ''), maxPricePerM2: num(f.maxPerM2 ?? ''), landTypes: q.types.length ? q.types : undefined,
@@ -323,20 +330,22 @@ function FilterFinder({ kos, near, view, area, onPick, onShow, onDraw, onClearAr
     try { const r = await api<Found>('/api/parcels/find', { body }); if (me === run.current) setRes(r); }
     catch (err: any) { if (me === run.current) setError(err.message); } finally { if (me === run.current) setBusy(false); }
   };
-  const all: Filters = { f, scope, types, listed, pub };
+  const all: Filters = { deal, f, scope, types, listed, pub };
   const go = (e: React.FormEvent) => { e.preventDefault(); look(all); };
   /** Poništi jedan filtar. Ako su rezultati već na ekranu, odmah se traži ponovno. */
   const drop = (part: Partial<Filters>) => {
     const q = { ...all, ...part };
-    setF(q.f); setScope(q.scope); setTypes(q.types); setListed(q.listed); setPub(q.pub);
+    onDeal(q.deal); setF(q.f); setScope(q.scope); setTypes(q.types); setListed(q.listed); setPub(q.pub);
     if (res || busy) look(q);
   };
   const off = (...ks: string[]) => () => drop({ f: { ...f, ...Object.fromEntries(ks.map((k) => [k, BLANK[k] ?? ''])) } });
   const koName = (k?: Ko) => (k ? k.name.charAt(0) + k.name.slice(1).toLowerCase() : '');
+  const rent = deal === 'najam';
   const active: Active[] = [
+    ...(rent ? [{ key: 'deal', label: t('deal.search.najam'), next: () => drop({ deal: 'prodaja' }) }] : []),
     ...(scope !== 'near' ? [{ key: 'scope', label: scope === 'ko' ? `K.O. ${koName(kos.find((k) => k.id === ko))}` : t(`filters.scope.${scope}`), next: () => { if (scope === 'area') onClearArea(); drop({ scope: 'near' }); } }] : []),
     ...types.map((k) => ({ key: k, label: t(`land.${k}`), next: () => drop({ types: types.filter((y) => y !== k) }) })),
-    ...NUMERIC.filter(([k]) => num(f[k] ?? '') != null).map(([k, label]) => ({ key: k, label: `${t(label)}: ${f[k]}`, next: off(k) })),
+    ...NUMERIC.filter(([k]) => num(f[k] ?? '') != null).map(([k, label]) => ({ key: k, label: `${t(rent && k === 'maxPrice' ? 'filters.maxRent' : label)}: ${f[k]}`, next: off(k) })),
     ...(f.axis ? [{ key: 'axis', label: `${t('filters.axis')}: ${t(`filters.axis.${f.axis}` as MessageKey)}`, next: off('axis') }] : []),
     ...(f.built ? [{ key: 'built', label: t(f.built === 'empty' ? 'smart.empty' : 'smart.built'), next: off('built') }] : []),
     ...(f.aspect ? [{ key: 'aspect', label: t('smart.aspect', { dir: t(`dir.${f.aspect}` as MessageKey) }), next: off('aspect') }] : []),
@@ -347,7 +356,7 @@ function FilterFinder({ kos, near, view, area, onPick, onShow, onDraw, onClearAr
   const reset = () => {
     run.current++;
     if (scope === 'area') onClearArea();
-    setF(BLANK); setScope('near'); setTypes([]); setListed(false); setPub(false); setRes(null); setError(null); setBusy(false);
+    onDeal('prodaja'); setF(BLANK); setScope('near'); setTypes([]); setListed(false); setPub(false); setRes(null); setError(null); setBusy(false);
   };
   const typeChips = (label: string, list: LandType[]) => (
     <>
@@ -362,6 +371,8 @@ function FilterFinder({ kos, near, view, area, onPick, onShow, onDraw, onClearAr
   );
   return (
     <form className="smart filters" onSubmit={go}>
+      <DealToggle mode="search" value={deal} onChange={(d) => drop({ deal: d })} />
+      {rent && <span className="hint">{t('filters.rentNote')}</span>}
       <ActiveFilters items={active} onClear={reset} />
       <fieldset>
         <legend>{t('filters.where')}</legend>
@@ -415,8 +426,8 @@ function FilterFinder({ kos, near, view, area, onPick, onShow, onDraw, onClearAr
       </fieldset>
       <fieldset>
         <legend>{t('filters.price')}</legend>
-        <div className="grid2">{field('maxPrice', t('filters.maxPrice'))}{field('maxPerM2', t('filters.maxPerM2'))}</div>
-        <label className="check"><input type="checkbox" checked={listed} onChange={(e) => setListed(e.target.checked)} /> {t('smart.listed')}</label>
+        <div className="grid2">{field('maxPrice', t(rent ? 'filters.maxRent' : 'filters.maxPrice'))}{field('maxPerM2', t('filters.maxPerM2'))}</div>
+        {!rent && <label className="check"><input type="checkbox" checked={listed} onChange={(e) => setListed(e.target.checked)} /> {t('smart.listed')}</label>}
         <label className="check"><input type="checkbox" checked={pub} onChange={(e) => setPub(e.target.checked)} /> {t('filters.public')}</label>
         <span className="hint">{t('filters.publicNote')}</span>
       </fieldset>
@@ -446,8 +457,8 @@ function Results({ res, onPick, onShow }: { res: Found | null; onPick: Pick; onS
 
 type Tab = 'words' | 'filters' | 'shape' | 'place';
 /** Pretraga: sve Ivanove mogućnosti na jednom mjestu. */
-export function SearchOverlay({ kos, near, view, area, start, onClose, onPick, onPlace, onShow, onDraw, onRadius, onClearArea }: {
-  kos: Ko[]; near?: [number, number]; view?: [number, number, number, number]; area: [number, number][] | null; start?: Tab;
+export function SearchOverlay({ kos, near, view, area, deal, onDeal, start, onClose, onPick, onPlace, onShow, onDraw, onRadius, onClearArea }: {
+  kos: Ko[]; near?: [number, number]; view?: [number, number, number, number]; area: [number, number][] | null; start?: Tab; deal: Deal; onDeal: (d: Deal) => void;
   onClearArea: () => void; onClose: () => void; onPick: Pick; onPlace: (lng: number, lat: number) => void;
   onShow: (items: FoundParcel[]) => void; onDraw: () => void; onRadius: () => void;
 }) {
@@ -465,8 +476,8 @@ export function SearchOverlay({ kos, near, view, area, start, onClose, onPick, o
         ))}
       </div>
       <div className="overlay-body">
-        {tab === 'words' && <SmartFinder kos={kos} near={near} onPick={onPick} />}
-        {tab === 'filters' && <FilterFinder kos={kos} near={near} view={view} area={area} onPick={onPick} onShow={onShow} onDraw={onDraw} onClearArea={onClearArea} />}
+        {tab === 'words' && <SmartFinder kos={kos} near={near} deal={deal} onDeal={onDeal} onPick={onPick} />}
+        {tab === 'filters' && <FilterFinder kos={kos} near={near} view={view} area={area} deal={deal} onDeal={onDeal} onPick={onPick} onShow={onShow} onDraw={onDraw} onClearArea={onClearArea} />}
         {tab === 'shape' && <ShapeSketch near={near} onPick={onPick} />}
         {tab === 'place' && <>
           <AddressFinder near={near} onPick={(h) => onPlace(h.lng, h.lat)} />

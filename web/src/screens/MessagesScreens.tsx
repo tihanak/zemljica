@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { fmtEur, useT } from '../i18n';
+import { priceOf } from '../lib/deal';
+import { useT } from '../i18n';
 import { landStyle } from '../lib/land';
 import { api, type Conversation, type ConversationSummary } from '../lib/api';
 import { useSession } from '../lib/session';
@@ -27,7 +28,7 @@ function List() {
             <span className="grow">
               <b>{c.other_name}{c.unread > 0 && <em aria-label={`${c.unread} nepročitano`}>{c.unread}</em>}</b>
               <span className="ellipsis">{c.last_body}</span>
-              <small>{c.private && <><Icon name="shield" size={14} /> {t('chat.private')}, </>}{c.listing_title}{c.price_eur != null && `, ${fmtEur(c.price_eur)}`}{c.ended_at && `, ${t('chat.endedShort')}`}</small>
+              <small>{c.private && <><Icon name="shield" size={14} /> {t('chat.private')}, </>}{c.listing_title}{c.price_eur != null && `, ${priceOf(c.price_eur, c, t)}`}{c.ended_at && `, ${t('chat.endedShort')}`}</small>
               {c.reply_due && <small><Icon name="clock" size={15} /> {Date.parse(c.reply_due) < Date.now() ? t('messages.replyLate') : t('messages.replyDue', { time: when(c.reply_due) })}</small>}
             </span>
             <small>{when(c.last_at)}</small>
@@ -76,7 +77,7 @@ function Thread() {
         {conv && (
           <div className="t">
             <h1>{conv.other_name}</h1>
-            <span>{conv.private && `${t('chat.private')}, `}{conv.i_am_owner ? t('messages.buyer') : t('messages.owner')}, {conv.listing_title}{conv.price_eur != null && `, ${fmtEur(conv.price_eur)}`}</span>
+            <span>{conv.private && `${t('chat.private')}, `}{conv.i_am_owner ? t('messages.buyer') : t('messages.owner')}, {conv.listing_title}{conv.price_eur != null && `, ${priceOf(conv.price_eur, conv, t)}`}</span>
           </div>
         )}
         {conv && <button className="sq" aria-label={t('chat.menu')} onClick={() => setMenu(true)} style={{ marginLeft: 'auto' }}><Icon name="more" /></button>}

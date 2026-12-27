@@ -27,6 +27,8 @@ const EXAMPLES: {
   building?: string;
   /** Nekretnine: podaci iz oglasa, oznaka dijela zgrade i naslov primjera s kojim dijeli zgradu. */
   property?: Record<string, unknown>; unit?: string; sameAs?: string;
+  /** Najam ili zakup: uvjeti; bez njih je primjer na prodaju. */
+  rent?: Record<string, unknown>;
 }[] = [
   {
     near: [16.3285, 46.2995], use: 'DVORIŠTE', min: 650, max: 1400, house: true, kind: 'kuca', owner: 'Ivana Horvat',
@@ -174,6 +176,47 @@ const EXAMPLES: {
     description: 'Zgrada u jednom vlasništvu: lokal u prizemlju i četiri stana na katovima.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
     notes: [], story: [], property: { living_m2: 420, units: 5, floors: 3, year: 1972, condition: 'useljivo', energy: 'E', heating: 'plin', parking: 6, papers: 'uporabna', extras: ['izlog', 'spremiste'] },
   },
+  // najam i zakup
+  {
+    near: [16.3362, 46.3015], use: 'DVORIŠTE', min: 200, max: 6000, building: 'STAMBENA ZGRADA', kind: 'nekretnina', land: 'stan', owner: 'Dora Benko',
+    title: 'Dvosoban stan blizu centra', price: 480,
+    quote: 'Do trga pješice stigneš prije nego ti se kava ohladi.',
+    description: 'Namješten stan na prvom katu, slobodan od veljače. Režije se plaćaju posebno.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [], property: { living_m2: 52, rooms: 2, floor: 1, floors: 4, baths: 1, year: 1979, condition: 'useljivo', energy: 'C', heating: 'toplana', papers: 'uporabna', extras: ['balkon', 'klima'] }, unit: 'ulaz B, stan 4',
+    rent: { deposit_eur: 480, available_from: '2027-02-01', min_months: 12 },
+  },
+  {
+    near: [16.3362, 46.3015], use: 'DVORIŠTE', min: 200, max: 6000, building: 'STAMBENA ZGRADA', kind: 'nekretnina', land: 'stan', owner: 'Filip Rogina',
+    title: 'Garsonijera za studenta', price: 320,
+    quote: 'Ovdje sam naučio kuhati. Štednjak je preživio.',
+    description: 'Mala namještena garsonijera, internet uključen u cijenu.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [], property: { living_m2: 27, rooms: 1, floor: 3, floors: 4, baths: 1, year: 1979, condition: 'useljivo', energy: 'C', heating: 'toplana', papers: 'uporabna' }, unit: 'ulaz B, stan 11', sameAs: 'Dvosoban stan blizu centra',
+    rent: { deposit_eur: 320, available_from: '2026-12-01', min_months: 6 },
+  },
+  {
+    near: [16.3310, 46.3005], use: 'DVORIŠTE', min: 300, max: 1500, building: 'KUĆA', kind: 'kuca', owner: 'Renata Špoljar',
+    title: 'Kuća s vrtom za obitelj', price: 850,
+    quote: 'Tražimo nekoga tko će zalijevati ruže.',
+    description: 'Kuća s tri spavaće sobe, vrtom i natkrivenim mjestom za auto. Kućni ljubimci su dobrodošli.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [], property: { living_m2: 120, rooms: 4, baths: 2, floors: 2, year: 1998, condition: 'useljivo', energy: 'C', heating: 'plin', parking: 2, papers: 'uporabna', extras: ['terasa', 'vrt', 'struja', 'voda', 'kanalizacija'] },
+    rent: { deposit_eur: 1700, available_from: '2027-03-01', min_months: 24 },
+  },
+  {
+    near: [16.3395, 46.3070], use: 'DVORIŠTE', min: 100, max: 5000, building: 'POSLOVNA ZGRADA', kind: 'nekretnina', land: 'poslovni', owner: 'Hrvoje Lukač',
+    title: 'Ured s dvije prostorije', price: 390,
+    quote: 'Tih kat, dobro svjetlo i susjedi koji pozdrave.',
+    description: 'Uredski prostor na prvom katu s čajnom kuhinjom.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [], property: { living_m2: 46, use: 'ured', floor: 1, floors: 2, year: 2003, condition: 'useljivo', energy: 'C', heating: 'plin', parking: 1, papers: 'uporabna', extras: ['klima'] }, unit: 'E-6, 1. kat',
+    rent: { deposit_eur: 780, available_from: '2026-12-15', min_months: 12 },
+  },
+  {
+    near: [16.3425, 46.2890], use: 'ORANICA', min: 4000, max: 30000, kind: 'zemljiste', owner: 'Zdravko Hren',
+    title: 'Oranica u zakup', price: 260,
+    quote: 'Meni leđa više ne daju, a zemlja ne voli stajati.',
+    description: 'Ravna oranica, obrađena do ove jeseni. Tražim nekoga tko će je raditi barem pet godina.\n\nPRIMJER OGLASA ZA PREGLED: nije stvarna ponuda.',
+    notes: [], story: [], sides: ['Pristup s poljskog puta.', 'Ovdje se zadržava voda kad jako pada.', 'Uz susjedov kukuruz.', 'Najviše sunca cijeli dan.'],
+    rent: { available_from: '2027-01-15', min_months: 60, deposit_eur: 0 },
+  },
 ];
 /** Isti id pri svakom izvozu, da se spremljeno stanje pregleda ne udvostruči. */
 const idOf = (title: string) => createHash('sha1').update(`zemljica-primjer:${title}`).digest('hex').replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, '$1-$2-5$3-8$4-$5');
@@ -227,7 +270,7 @@ async function main() {
       id: idOf(ex.title), kind: ex.kind, title: ex.title, description: ex.description, price_eur: ex.price,
       owner_name: ex.owner, owner_quote: ex.quote, notes: ex.notes, photo: ex.photo && existsSync(`${OUT}/${ex.photo}`) ? ex.photo : null, parcel_ids: [p.id],
       story: ex.story, day: ex.day ?? null, land_type: ex.land ?? (await one<{ t: string }>('SELECT land_type_for($1, $2) AS t', [ex.kind, ex.use]))!.t, sides: ex.sides ?? [],
-      property: ex.property ?? {}, unit_label: ex.unit ?? null,
+      property: ex.property ?? {}, unit_label: ex.unit ?? null, deal: ex.rent ? 'najam' : 'prodaja', rent: ex.rent ?? {},
     });
     console.log(`✓ ${ex.title}: k.č. ${p.broj} (${p.id})`);
   }

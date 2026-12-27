@@ -53,7 +53,9 @@ async function main() {
     { ko: 331325, use: 'DVORIŠTE', min: 300, building: 'STAMBENA ZGRADA', kind: 'nekretnina', type: 'stan', unit: 'ulaz A, stan 7', title: 'DEMO · Trosoban stan', price: 139000, property: { living_m2: 68, rooms: 3, floor: 2, floors: 4, energy: 'C' } },
     { same: true, ko: 331325, use: 'DVORIŠTE', min: 300, building: 'STAMBENA ZGRADA', kind: 'nekretnina', type: 'garaza', unit: 'garaža 12', title: 'DEMO · Garaža u nizu', price: 14500, property: { living_m2: 16, spot: 'garaza' } },
     { ko: 331325, use: 'DVORIŠTE', min: 300, building: 'POSLOVNA ZGRADA', kind: 'nekretnina', type: 'poslovni', unit: 'E-2', title: 'DEMO · Poslovni prostor s izlogom', price: 118000, property: { living_m2: 84, use: 'trgovina', floor: 0, energy: 'D' } },
-  ] as { ko: number; use: string; min: number; building: string | null; kind: string; title: string; price: number; type?: string; unit?: string; property?: object; /** na istoj čestici kao prethodni */ same?: boolean }[];
+    { ko: 331325, use: 'DVORIŠTE', min: 300, building: 'STAMBENA ZGRADA', kind: 'nekretnina', type: 'stan', unit: 'stan 3', title: 'DEMO · Dvosoban stan za najam', price: 480, rent: { deposit_eur: 480, min_months: 12 }, property: { living_m2: 52, rooms: 2, floor: 1, floors: 4, energy: 'C' } },
+    { ko: 336645, use: 'ORANICA', min: 5000, building: null, kind: 'zemljiste', title: 'DEMO · Oranica u zakup', price: 180, rent: { min_months: 60 } },
+  ] as { ko: number; use: string; min: number; building: string | null; kind: string; title: string; price: number; type?: string; unit?: string; property?: object; /** uvjeti najma; bez njih je oglas prodajni */ rent?: object; /** na istoj čestici kao prethodni */ same?: boolean }[];
 
   const end = new Date(); end.setMonth(end.getMonth() + 1);
   let last: Awaited<ReturnType<typeof pickParcel>>;
@@ -62,9 +64,9 @@ async function main() {
     last = p;
     if (!p) { console.log(`- preskačem "${d.title}" (nema odgovarajuće čestice)`); continue; }
     const l = await one<{ id: string }>(
-      `INSERT INTO listing (owner_id, kind, title, description, price_eur, status, verified_at, confirmed_at, land_type, property, unit_label)
-       VALUES ($1, $2, $3, $4, $5, 'approved', now(), now(), coalesce($7, land_type_for($2, $6)), $8, $9) RETURNING id`,
-      [owner!.id, d.kind, d.title, 'Testni oglas za razvoj aplikacije – nije stvarna ponuda.', d.price, d.use, d.type ?? null, JSON.stringify(d.property ?? {}), d.unit ?? null],
+      `INSERT INTO listing (owner_id, kind, title, description, price_eur, status, verified_at, confirmed_at, land_type, property, unit_label, deal, rent)
+       VALUES ($1, $2, $3, $4, $5, 'approved', now(), now(), coalesce($7, land_type_for($2, $6)), $8, $9, $10, $11) RETURNING id`,
+      [owner!.id, d.kind, d.title, 'Testni oglas za razvoj aplikacije – nije stvarna ponuda.', d.price, d.use, d.type ?? null, JSON.stringify(d.property ?? {}), d.unit ?? null, d.rent ? 'najam' : 'prodaja', JSON.stringify(d.rent ?? {})],
     );
     await q('INSERT INTO listing_parcel VALUES ($1, $2)', [l!.id, p.id]);
     await q(`INSERT INTO subscription (listing_id, provider, provider_ref, amount_eur, status, current_period_end) VALUES ($1, 'stub', 'seed', 15, 'active', $2)`, [l!.id, end]);

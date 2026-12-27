@@ -4,13 +4,14 @@
  */
 import { q, one } from '../db.js';
 import { notify } from './notify.js';
-import { isUnit } from './land.js';
+import { isLand, isUnit, priceText } from './land.js';
 
-const eur = (n: number) => new Intl.NumberFormat('hr-HR').format(n) + ' €';
+/** "na prodaju", "za najam" ili "za zakup". */
+const offered = (l: { deal: string; land_type: string }) => (l.deal !== 'najam' ? 'na prodaju' : isLand(l.land_type) ? 'za zakup' : 'za najam');
 
 async function listingInfo(listingId: string) {
-  return one<{ id: string; owner_id: string; title: string; land_type: string; price_eur: number; broj: string; parcel_id: number }>(
-    `SELECT l.id, l.owner_id, l.title, l.land_type, l.price_eur, p.broj, p.id AS parcel_id
+  return one<{ id: string; owner_id: string; title: string; land_type: string; deal: string; price_eur: number; broj: string; parcel_id: number }>(
+    `SELECT l.id, l.owner_id, l.title, l.land_type, l.deal, l.price_eur, p.broj, p.id AS parcel_id
      FROM listing l JOIN listing_parcel lp ON lp.listing_id = l.id JOIN parcel p ON p.id = lp.parcel_id
      WHERE l.id = $1 ORDER BY p.broj LIMIT 1`, [listingId]);
 }
@@ -29,15 +30,15 @@ async function watchers(listingId: string, ownerId: string) {
 export async function listingLive(listingId: string) {
   const l = await listingInfo(listingId);
   if (!l) return;
-  const told = new Set<string>();
+  const told = new Set<string>(), eur = (n: number) => priceText(n, l.deal, l.land_type);
   for (const u of await watchers(listingId, l.owner_id)) {
     told.add(u);
-    notify(u, isUnit(l.land_type) ? `Na čestici k.č. ${l.broj} koju pratiš nešto je novo na prodaju: ${l.title}, ${eur(l.price_eur)}` : `Čestica k.č. ${l.broj} koju pratiš sad je na prodaju: ${eur(l.price_eur)}`, { kind: 'new_listing', listingId, parcelId: l.parcel_id });
+    notify(u, isUnit(l.land_type) ? `Na čestici k.č. ${l.broj} koju pratiš nešto je novo ${offered(l)}: ${l.title}, ${eur(l.price_eur)}` : `Čestica k.č. ${l.broj} koju pratiš sad je ${offered(l)}: ${eur(l.price_eur)}`, { kind: 'new_listing', listingId, parcelId: l.parcel_id });
   }
   const searches = await q<{ user_id: string; name: string }>(
     `SELECT s.user_id, s.name FROM saved_search s
      JOIN listing l ON l.id = $1
-     WHERE s.user_id <> l.owner_id
+     WHERE s.user_id <> l.owner_id AND s.deal = l.deal
        AND (s.kind IS NULL OR s.kind = l.kind)
        AND (s.land_type IS NULL OR land_matches(s.land_type, l.land_type))
        AND (s.max_price IS NULL OR l.price_eur <= s.max_price)
@@ -55,6 +56,7 @@ export async function priceChanged(listingId: string, from: number, to: number) 
   if (to >= from) return;
   const l = await listingInfo(listingId);
   if (!l) return;
+  const eur = (n: number) => priceText(n, l.deal, l.land_type);
   for (const u of await watchers(listingId, l.owner_id)) {
     notify(u, `Cijena za ${isUnit(l.land_type) ? l.title : `k.č. ${l.broj}`} snižena je s ${eur(from)} na ${eur(to)}`, { kind: 'price_drop', listingId, parcelId: l.parcel_id });
   }
@@ -63,23 +65,24 @@ export async function priceChanged(listingId: string, from: number, to: number) 
 export async function listingSold(listingId: string) {
   const l = await listingInfo(listingId);
   if (!l) return;
+  const rent = l.deal === 'najam';
   for (const u of await watchers(listingId, l.owner_id)) {
-    notify(u, isUnit(l.land_type) ? `Prodano na k.č. ${l.broj}: ${l.title}` : `Čestica k.č. ${l.broj} je prodana`, { kind: 'sold', listingId, parcelId: l.parcel_id });
+    notify(u, isUnit(l.land_type) ? `${rent ? 'Iznajmljeno' : 'Prodano'} na k.č. ${l.broj}: ${l.title}` : `Čestica k.č. ${l.broj} je ${!rent ? 'prodana' : isLand(l.land_type) ? 'dana u zakup' : 'iznajmljena'}`, { kind: 'sold', listingId, parcelId: l.parcel_id });
   }
 }
 
 /**
- * Jedan aktivan oglas po čestici: vraća broj čestice koja je već u drugom aktivnom oglasu.
+ * Jedan aktivan oglas po čestici i ponudi (isto se smije istodobno prodavati i iznajmljivati): vraća broj čestice koja je već u drugom aktivnom oglasu.
  * Dijelovi zgrade (`unitLabel`) smiju dijeliti česticu dok im se oznake razlikuju, ali ne s oglasom za cijelu česticu.
  */
-export async function parcelTaken(parcelIds: number[], exceptListingId?: string, unitLabel?: string | null) {
+export async function parcelTaken(parcelIds: number[], deal: string, exceptListingId?: string, unitLabel?: string | null) {
   const r = await one<{ broj: string }>(
     `SELECT p.broj FROM listing_parcel lp JOIN listing l ON l.id = lp.listing_id JOIN parcel p ON p.id = lp.parcel_id
      WHERE lp.parcel_id = ANY($1::bigint[]) AND l.status IN ('pending_review', 'approved', 'paused')
-       AND ($2::uuid IS NULL OR l.id <> $2)
+       AND l.deal = $4 AND ($2::uuid IS NULL OR l.id <> $2)
        AND ($3::text IS NULL OR l.unit_label IS NULL
             OR regexp_replace(lower(l.unit_label), '[^[:alnum:]]', '', 'g') = regexp_replace(lower($3), '[^[:alnum:]]', '', 'g')) LIMIT 1`,
-    [parcelIds, exceptListingId ?? null, unitLabel || null]);
+    [parcelIds, exceptListingId ?? null, unitLabel || null, deal]);
   return r?.broj ?? null;
 }
 
@@ -103,7 +106,7 @@ export async function publicMarkLive(ownerLandId: string) {
   }
   const searches = await q<{ user_id: string; name: string }>(
     `SELECT s.user_id, s.name FROM saved_search s, parcel p
-     WHERE p.id = $1 AND (s.kind IS NULL OR s.kind = 'zemljiste')
+     WHERE p.id = $1 AND s.deal = 'prodaja' AND (s.kind IS NULL OR s.kind = 'zemljiste')
        AND (s.land_type IS NULL OR land_matches(s.land_type, $2))
        AND (s.land_use IS NULL OR p.land_use->0->>'name' = s.land_use)
        AND (s.area IS NULL OR ST_Intersects(p.geom, s.area))`, [m.parcel_id, m.land_type]);

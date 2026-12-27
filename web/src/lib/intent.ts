@@ -2,11 +2,13 @@
  * Pametna pretraga (prema Ivanovom smart.js): opis idealne čestice običnim riječima, na hrvatskom ili engleskom,
  * pretvara se u kriterije. "Blizu Varaždina, 800–1.500 m² do 50.000 €, ravna, južna strana, blizu škole".
  */
+import type { Deal } from './deal';
 import { isUnit, type LandType } from './land';
 
 export type PoiKind = 'school' | 'kindergarten' | 'shop' | 'pharmacy' | 'hospital' | 'junction';
 export interface Place { id: number; name: string; lng: number; lat: number }
 export interface Intent {
+  deal?: Deal;
   place?: Place;
   radiusKm?: number;
   driveMinutes?: number;
@@ -87,6 +89,8 @@ function findPlace(text: string, places: Place[]): { place: Place; at: number } 
 export function parseIntent(raw: string, places: Place[]): Intent {
   const t = ' ' + fold(raw) + ' ';
   const out: Intent = {};
+  if (/\b(najam\w*|najmu|najmom|najmoprim\w*|iznajm\w*|unajm\w*|podstan\w*|zakup\w*|for rent|to rent|to let|rental\w*|renting|lease)\b/.test(t)) out.deal = 'najam';
+  else if (/\b(kupnj\w*|kupujem|kupiti|kupim|prodaj\w*|for sale|to buy|buying)\b/.test(t)) out.deal = 'prodaja';
 
   // površina: raspon, "preko", "do", "oko"
   const range = t.match(new RegExp(String.raw`(?:od|between|izmedu)?\s*${N}\s*(?:-|do|to|and|i)\s*${N}\s*${AREA_UNIT}`));
@@ -146,5 +150,5 @@ export function parseIntent(raw: string, places: Place[]): Intent {
   return out;
 }
 
-/** Je li išta prepoznato. */
-export const isEmpty = (i: Intent) => Object.values(i).every((v) => v === undefined);
+/** Je li išta prepoznato. Sama "kupnja" je polazno stanje, a ne kriterij. */
+export const isEmpty = (i: Intent) => Object.entries(i).every(([k, v]) => v === undefined || (k === 'deal' && v === 'prodaja'));

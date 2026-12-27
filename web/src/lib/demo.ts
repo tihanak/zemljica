@@ -5,6 +5,7 @@
  */
 import { ApiError, demoPhotos, getToken, type DayNotes, type Lead, type Note, type StoryItem } from './api';
 import { isLand, isUnit, kindOf, landMatches, landTypeFor, plan, sidesOf, type LandType, type SideNote } from './land';
+import { MIN_PRICE, type Deal, type Rent } from './deal';
 import { needsEnergy, type Property } from './property';
 import { bbox, contains, featureAt, labelPoint, polys } from './geo';
 import { COMPARABLE, connected, distance, MAX_GROUP, median, MIN_SHARED_M, sharedEdge } from './explore';
@@ -19,7 +20,7 @@ type Feature = GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon, { id: num
 type BFeature = GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon, { use: string | null }>;
 interface Ko { id: number; name: string; data_updated: string | null; west: number; south: number; east: number; north: number; parcels: number }
 type Kind = 'kuca' | 'zemljiste' | 'nekretnina';
-interface Example { id: string; kind: Kind; title: string; description: string; price_eur: number; owner_name: string; owner_quote: string; notes: Note[]; photo: string | null; parcel_ids: number[]; story?: StoryItem[]; day?: DayNotes | null; land_type: LandType; sides?: string[]; property?: Property; unit_label?: string | null }
+interface Example { id: string; kind: Kind; title: string; description: string; price_eur: number; owner_name: string; owner_quote: string; notes: Note[]; photo: string | null; parcel_ids: number[]; story?: StoryItem[]; day?: DayNotes | null; land_type: LandType; sides?: string[]; property?: Property; unit_label?: string | null; deal?: Deal; rent?: Rent }
 
 interface User { id: string; email: string; password: string; display_name: string; role: 'user' | 'admin'; recovery?: string | null }
 interface Doc { id: string; doc_type: 'osobna' | 'zk_izvadak' | 'punomoc'; file_name: string; uploaded_at: string }
@@ -27,7 +28,7 @@ interface L {
   id: string; owner_id: string; kind: Kind; title: string; description: string; price_eur: number;
   status: 'draft' | 'pending_review' | 'approved' | 'rejected' | 'paused' | 'sold'; review_note: string | null; verified_at: string | null;
   owner_quote: string | null; notes: Note[]; story: StoryItem[]; day: DayNotes | null; land_type: LandType; sides: SideNote[]; photos: string[]; updated_at: string; created_at: string; parcel_ids: number[]; documents: Doc[];
-  confirmed_at: string | null; prices: { price_eur: number; changed_at: string }[]; reply_hours?: number | null; property: Property; unit_label: string | null;
+  confirmed_at: string | null; prices: { price_eur: number; changed_at: string }[]; reply_hours?: number | null; property: Property; unit_label: string | null; deal: Deal; rent: Rent;
 }
 interface Conv { id: string; listing_id: string | null; buyer_id: string; owner_id: string; created_at: string; parcel_id?: number; title?: string; private?: boolean; ended_at?: string | null }
 interface OwnerLand { id: string; user_id: string; parcel_id: number; mode: 'curious' | 'private' | 'public'; min_price_eur: number | null; exchange: boolean; created_at: string }
@@ -36,7 +37,7 @@ interface Inquiry { id: string; request_id: string; land_id: string; note: strin
 interface Offer { id: string; conversation_id: string; sender_id: string; price_eur: number; conditions: string; expires_at: string | null; status: string; created_at: string; responded_at: string | null }
 interface Market { land: OwnerLand[]; requests: BuyerReq[]; inquiries: Inquiry[]; offers: Offer[]; blocks: [string, string][]; reports: { id: string; reporter_id: string; reported_id: string; reason: string; evidence: unknown; status: string; created_at: string }[] }
 interface Msg { id: string; conversation_id: string; sender_id: string; body: string; created_at: string; read_at: string | null }
-interface Search { id: string; user_id: string; name: string; kind: string | null; land_use: string | null; land_type: LandType | null; max_price: number | null; area: [number, number][] | null; created_at: string }
+interface Search { id: string; user_id: string; name: string; deal?: Deal; kind: string | null; land_use: string | null; land_type: LandType | null; max_price: number | null; area: [number, number][] | null; created_at: string }
 interface Notif { id: string; user_id: string; kind: string; title: string; listing_id: string | null; parcel_id: number | null; read_at: string | null; created_at: string }
 interface State { users: User[]; listings: L[]; convs: Conv[]; msgs: Msg[]; favs: Record<string, number[]>; interests: Record<string, string[]>; searches: Search[]; notifs: Notif[]; market?: Market; publicParcels?: { parcel_id: number; note: string | null; added_at: string }[]; leads?: DemoLead[] }
 
@@ -88,7 +89,7 @@ function fromExample(ex: Example, i: number, parcels: Map<number, Feature>): { o
     confirmed_at: ago(i === 0 ? 26 : 2 + ((i * 3) % 24)), reply_hours: [3, 20, 6, null, 30, 9, 2][i] ?? null,
     // prvi oglas ima sniženu cijenu, da se vidi povijest cijene
     prices: i === 0 ? [{ price_eur: 259000, changed_at: ago(40) }, { price_eur: ex.price_eur, changed_at: ago(6) }] : [{ price_eur: ex.price_eur, changed_at: ago(10 + i) }],
-    property: ex.property ?? {}, unit_label: ex.unit_label ?? null,
+    property: ex.property ?? {}, unit_label: ex.unit_label ?? null, deal: ex.deal ?? 'prodaja', rent: ex.rent ?? {},
     documents: [{ id: uid(), doc_type: 'osobna', file_name: 'osobna.jpg', uploaded_at: ago(12) }, { id: uid(), doc_type: 'zk_izvadak', file_name: 'zk-izvadak.pdf', uploaded_at: ago(12) }],
   };
   return { owner, listing };
@@ -137,13 +138,13 @@ async function db(): Promise<State> {
     const { examples, parcels } = await load();
     for (const l of state!.listings) {
       const ex = examples.find((x) => x.id === l.id);
-      l.property ??= ex?.property ?? {}; l.unit_label ??= null;
+      l.property ??= ex?.property ?? {}; l.unit_label ??= null; l.deal ??= 'prodaja'; l.rent ??= {};
       if (ex?.photo && !l.photos.length) l.photos = [`ex-${ex.id}`];
     }
     examples.forEach((ex, i) => {
       if (state!.listings.some((l) => l.id === ex.id)) return;
       const { owner, listing } = fromExample(ex, i, parcels);
-      if (parcelTaken(state!, listing.parcel_ids, undefined, listing.unit_label)) return;
+      if (parcelTaken(state!, listing.parcel_ids, listing.deal, undefined, listing.unit_label)) return;
       if (!state!.users.some((u) => u.id === owner.id)) state!.users.push(owner);
       state!.listings.push(listing);
     });
@@ -175,6 +176,9 @@ const priceHistory = (l: L) => l.prices.map((p) => ({ price_eur: p.price_eur, ch
 function notify(s: State, userId: string, kind: string, title: string, l: L | null, parcelId: number | null = null) {
   s.notifs.unshift({ id: uid(), user_id: userId, kind, title, listing_id: l?.id ?? null, parcel_id: parcelId ?? l?.parcel_ids[0] ?? null, read_at: null, created_at: now() });
 }
+/** Kao priceText() i offered() na poslužitelju. */
+const priceText = (n: number, l: { deal?: Deal; land_type: LandType }) => `${n.toLocaleString('hr-HR')} €${l.deal === 'najam' ? (isLand(l.land_type) ? ' godišnje' : ' mjesečno') : ''}`;
+const offered = (l: L) => (l.deal !== 'najam' ? 'na prodaju' : isLand(l.land_type) ? 'za zakup' : 'za najam');
 const watchers = (s: State, l: L) => {
   const ids = new Set<string>();
   for (const [u, ps] of Object.entries(s.favs)) if (ps.some((p) => l.parcel_ids.includes(p))) ids.add(u);
@@ -183,6 +187,7 @@ const watchers = (s: State, l: L) => {
   return ids;
 };
 async function searchMatches(s: Search, l: L) {
+  if ((s.deal ?? 'prodaja') !== l.deal) return false;
   if (s.kind && l.kind !== s.kind) return false;
   if (s.land_type && !landMatches(s.land_type, l.land_type)) return false;
   if (s.max_price && l.price_eur > s.max_price) return false;
@@ -196,17 +201,17 @@ const inArea = (ring: [number, number][], f: Feature) => {
 };
 async function listingLive(s: State, l: L) {
   const ids = watchers(s, l);
-  const price = `${l.price_eur.toLocaleString('hr-HR')} €`;
-  for (const u of ids) notify(s, u, 'listed', `Čestica koju pratiš je na prodaju: ${l.title}, ${price}`, l);
+  const price = priceText(l.price_eur, l);
+  for (const u of ids) notify(s, u, 'listed', `Čestica koju pratiš je ${offered(l)}: ${l.title}, ${price}`, l);
   for (const se of s.searches) if (se.user_id !== l.owner_id && !ids.has(se.user_id) && (await searchMatches(se, l))) {
     ids.add(se.user_id);
     notify(s, se.user_id, 'search', `Novo u pretrazi „${se.name}”: ${l.title}, ${price}`, l);
   }
 }
 /** Kao parcelTaken() na poslužitelju: dijelovi zgrade dijele česticu dok im se oznake razlikuju. */
-function parcelTaken(s: State, ids: number[], except?: string, unit?: string | null) {
+function parcelTaken(s: State, ids: number[], deal: Deal, except?: string, unit?: string | null) {
   const norm = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  return s.listings.find((l) => l.id !== except && ['pending_review', 'approved', 'paused'].includes(l.status) && l.parcel_ids.some((id) => ids.includes(id))
+  return s.listings.find((l) => l.id !== except && l.deal === deal && ['pending_review', 'approved', 'paused'].includes(l.status) && l.parcel_ids.some((id) => ids.includes(id))
     && (!unit || !l.unit_label || norm(unit) === norm(l.unit_label)));
 }
 const takenText = (broj: string, unit: boolean) => (unit ? `Na čestici ${broj} već postoji aktivan oglas za taj dio ili za cijelu česticu` : `Čestica ${broj} već ima aktivan oglas`);
@@ -247,7 +252,7 @@ async function parcelsOf(l: L) {
 async function listingView(s: State, l: L) {
   const fs = await parcelsOf(l);
   return {
-    id: l.id, owner_id: l.owner_id, kind: l.kind, title: l.title, description: l.description, price_eur: l.price_eur, status: l.status,
+    id: l.id, owner_id: l.owner_id, kind: l.kind, title: l.title, description: l.description, deal: l.deal, rent: l.rent, price_eur: l.price_eur, status: l.status,
     review_note: l.review_note, verified_at: l.verified_at, paid_until: null, is_live: isLive(l), owner_quote: l.owner_quote, notes: l.notes, story: l.story ?? [], day: l.day ?? null, land_type: l.land_type, property: l.property, unit_label: l.unit_label, sides: l.sides,
     photos: l.photos, updated_at: l.updated_at, geometry: union(fs), documents: l.documents,
     confirmed_at: l.confirmed_at, confirm_days: CONFIRM_DAYS, price_history: priceHistory(l),
@@ -261,7 +266,7 @@ async function parcelView(s: State, f: Feature, oglas?: string | null) {
   const p = f.properties;
   const ko = kos.find((k) => k.id === p.ko);
   const bs = (await buildingsOn(f)).map((b) => b.properties.use ?? 'ZGRADA');
-  const here = s.listings.filter((x) => isLive(x) && x.parcel_ids.includes(p.id)).sort((x, y) => x.land_type.localeCompare(y.land_type) || x.price_eur - y.price_eur);
+  const here = s.listings.filter((x) => isLive(x) && x.parcel_ids.includes(p.id)).sort((x, y) => y.deal.localeCompare(x.deal) || x.land_type.localeCompare(y.land_type) || x.price_eur - y.price_eur);
   const l = here.find((x) => x.id === oglas) ?? (here.length === 1 ? here[0] : undefined);
   const [lng, lat] = labelPoint(f.geometry);
   let listing = null;
@@ -269,7 +274,7 @@ async function parcelView(s: State, f: Feature, oglas?: string | null) {
     const fs = await parcelsOf(l);
     const owner = s.users.find((u) => u.id === l.owner_id)!;
     listing = {
-      id: l.id, kind: l.kind, title: l.title, description: l.description, price_eur: l.price_eur, verified_at: l.verified_at,
+      id: l.id, kind: l.kind, title: l.title, description: l.description, deal: l.deal, rent: l.rent, price_eur: l.price_eur, verified_at: l.verified_at,
       owner_name: publicName(owner.display_name), parcels: fs.map((x) => ({ id: x.properties.id, broj: x.properties.broj, area_m2: x.properties.a })),
       owner_quote: l.owner_quote, notes: l.notes, story: l.story ?? [], day: l.day ?? null, land_type: l.land_type, property: l.property, building: await buildingOf(l), sides: l.sides, photos: l.photos, updated_at: l.updated_at, geometry: union(fs),
       confirmed_at: l.confirmed_at, created_at: l.created_at, price_history: priceHistory(l), reply_hours: await replyHours(s, l),
@@ -278,8 +283,8 @@ async function parcelView(s: State, f: Feature, oglas?: string | null) {
   return {
     id: p.id, broj: p.broj, area_m2: p.a, land_use: p.lu.map(([name, area_m2]) => ({ name, area_m2 })), ko_id: p.ko, ko_name: ko?.name ?? '',
     data_updated: ko?.data_updated ?? null, geometry: (f.geometry.type === 'Polygon' ? { type: 'MultiPolygon', coordinates: [f.geometry.coordinates] } : f.geometry),
-    lng, lat, buildings: bs, listing, listings: here.map((x) => ({ id: x.id, title: x.title, land_type: x.land_type, price_eur: x.price_eur, property: x.property })),
-    open_to_sell: here.length ? [] : (s.market?.land ?? []).filter((x) => x.parcel_id === p.id && x.mode === 'public' && x.user_id !== getToken())
+    lng, lat, buildings: bs, listing, listings: here.map((x) => ({ id: x.id, title: x.title, land_type: x.land_type, deal: x.deal, price_eur: x.price_eur, property: x.property })),
+    open_to_sell: here.some((x) => x.deal === 'prodaja') ? [] : (s.market?.land ?? []).filter((x) => x.parcel_id === p.id && x.mode === 'public' && x.user_id !== getToken())
       .map((x) => ({ id: x.id, name: publicName(s.users.find((u) => u.id === x.user_id)?.display_name ?? '?'), exchange: x.exchange })),
     my_land: (() => { const x = (s.market?.land ?? []).find((y) => y.parcel_id === p.id && y.user_id === getToken()); return x ? { mode: x.mode, min_price_eur: x.min_price_eur, exchange: x.exchange } : null; })(),
     interest_count: (s.interests[p.id] ?? []).length, i_am_interested: (s.interests[p.id] ?? []).includes(getToken() ?? '-'),
@@ -289,7 +294,7 @@ async function parcelView(s: State, f: Feature, oglas?: string | null) {
 
 function convSummary(s: State, c: Conv, u: User) {
   // razgovor bez oglasa (javna oznaka ili privatni upit) nosi naslov i česticu sam
-  const l = s.listings.find((x) => x.id === c.listing_id) ?? { title: c.title ?? '', price_eur: null as unknown as number, land_type: 'livada' as LandType, parcel_ids: c.parcel_id ? [c.parcel_id] : [] };
+  const l = s.listings.find((x) => x.id === c.listing_id) ?? { title: c.title ?? '', price_eur: null as unknown as number, deal: 'prodaja' as Deal, land_type: 'livada' as LandType, parcel_ids: c.parcel_id ? [c.parcel_id] : [] };
   const ms = s.msgs.filter((m) => m.conversation_id === c.id);
   const last = ms[ms.length - 1];
   const other = s.users.find((x) => x.id === (u.id === c.owner_id ? c.buyer_id : c.owner_id));
@@ -541,15 +546,15 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     return out({ parcels: near(list), buildings: near(buildings) });
   }
   if (P === '/api/listings/live') {
-    const [w, so, e, n] = (qp.get('bbox') ?? '').split(',').map(Number);
+    const [w, so, e, n] = (qp.get('bbox') ?? '').split(',').map(Number), deal = qp.get('deal') ?? 'prodaja';
     const res = [];
-    for (const l of s.listings.filter(isLive)) {
+    for (const l of s.listings.filter((x) => isLive(x) && x.deal === deal)) {
       const fs = await parcelsOf(l);
       if (!fs.length) continue;
       const [lng, lat] = labelPoint(fs[0].geometry);
       if (lng < w || lng > e || lat < so || lat > n) continue;
       const big = [...fs].sort((a, c) => c.properties.a - a.properties.a)[0];
-      res.push({ id: l.id, kind: l.kind, land_type: l.land_type, property: l.property, building: await buildingOf(l), geometry: union(fs), title: l.title, price_eur: l.price_eur, lng, lat, parcel_id: l.parcel_ids[0], parcel_ids: l.parcel_ids,
+      res.push({ id: l.id, kind: l.kind, land_type: l.land_type, deal: l.deal, property: l.property, building: await buildingOf(l), geometry: union(fs), title: l.title, price_eur: l.price_eur, lng, lat, parcel_id: l.parcel_ids[0], parcel_ids: l.parcel_ids,
         area_m2: fs.reduce((t, f) => t + f.properties.a, 0), use: big.properties.use || null });
     }
     return out(res);
@@ -563,7 +568,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       if (!fs.length) continue;
       const big = [...fs].sort((a, c) => c.properties.a - a.properties.a)[0];
       res.push({ l, centre: labelPoint(union(fs)) as [number, number], area: listingArea(l, fs.reduce((t, f) => t + f.properties.a, 0)),
-        use: isLand(l.land_type) || l.land_type === 'kuca' ? big.properties.use || null : l.land_type as string });
+        use: isLand(l.land_type) || (l.land_type === 'kuca' && l.deal === 'prodaja') ? big.properties.use || null : l.land_type as string });
     }
     return res;
   };
@@ -571,9 +576,10 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     const c: [number, number] = [Number(qp.get('lng')), Number(qp.get('lat'))], r = Number(qp.get('r'));
     if (!(r >= 10 && r <= 50000)) throw err(400, 'Neispravan polumjer');
     const offset = Number(qp.get('offset') ?? 0), limit = Number(qp.get('limit') ?? 30);
-    const hits = (await liveCentres()).map((x) => ({ ...x, d: Math.round(distance(c, x.centre)) })).filter((x) => x.d <= r).sort((a, z) => a.d - z.d);
+    const deal = qp.get('deal') ?? 'prodaja';
+    const hits = (await liveCentres()).filter((x) => x.l.deal === deal).map((x) => ({ ...x, d: Math.round(distance(c, x.centre)) })).filter((x) => x.d <= r).sort((a, z) => a.d - z.d);
     return out({ total: hits.length, items: hits.slice(offset, offset + limit).map(({ l, centre, area, use, d }) => ({
-      id: l.id, title: l.title, kind: l.kind, land_type: l.land_type, price_eur: l.price_eur, area_m2: area, parcel_id: l.parcel_ids[0], use, lng: centre[0], lat: centre[1], dist_m: d })) });
+      id: l.id, title: l.title, kind: l.kind, land_type: l.land_type, deal: l.deal, price_eur: l.price_eur, area_m2: area, parcel_id: l.parcel_ids[0], use, lng: centre[0], lat: centre[1], dist_m: d })) });
   }
   if ((m = P.match(/^\/api\/parcels\/(\d+)\/adjacent$/))) {
     const { parcels, list } = await load();
@@ -650,12 +656,14 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     const pois = q.amenities ? await probePois() : null;
     const ring = q.area ? [...q.area, q.area[0]] as [number, number][] : null;
     const ASP: Record<string, [number, number]> = { N: [315, 45], E: [45, 135], S: [135, 225], W: [225, 315] };
-    const live = s.listings.filter(isLive).sort((x, y) => x.price_eur - y.price_eur);
+    const deal: Deal = q.deal ?? 'prodaja';
+    const live = s.listings.filter((x) => isLive(x) && x.deal === deal).sort((x, y) => x.price_eur - y.price_eur);
     /** Najjeftiniji oglas na čestici koji zadovoljava uvjete nekretnine, najprije tražene vrste. */
     const listingOn = (id: number) => {
       const fit = live.filter((x) => x.parcel_ids.includes(id) && (q.minLiving == null || (x.property.living_m2 ?? -1) >= q.minLiving) && (q.maxLiving == null || (x.property.living_m2 ?? Infinity) <= q.maxLiving)
         && (q.minRooms == null || (x.property.rooms ?? -1) >= q.minRooms));
-      return fit.find((x) => q.landTypes?.includes(x.land_type)) ?? fit[0];
+      const best = fit.find((x) => q.landTypes?.includes(x.land_type)) ?? fit[0];
+      return best && { ...best, more: fit.length - 1 };
     };
     let items = list.filter((f) => {
       const pr = f.properties;
@@ -670,7 +678,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       if (q.landTypes?.length && !q.landTypes.includes(l?.land_type ?? landTypeFor(built ? 'kuca' : 'zemljiste', pr.use))) return false;
       if (q.maxSlope != null && !(pr.sl != null && pr.sl <= q.maxSlope)) return false;
       if (q.aspect && pr.asp != null) { const [lo, hi] = ASP[q.aspect]; if (lo > hi ? !(pr.asp >= lo || pr.asp < hi) : !(pr.asp >= lo && pr.asp < hi)) return false; }
-      if ((q.listedOnly || q.maxPrice != null || q.minLiving != null || q.maxLiving != null || q.minRooms != null) && !l) return false;
+      if ((q.listedOnly || deal === 'najam' || q.maxPrice != null || q.minLiving != null || q.maxLiving != null || q.minRooms != null) && !l) return false;
       if (q.maxPrice != null && l!.price_eur > q.maxPrice) return false;
       if (q.maxPricePerM2 != null && (!l || !(l.price_eur / (listingArea(l, pr.a) ?? 0) <= q.maxPricePerM2))) return false;
       if (q.minWidth != null && !((pr.w ?? 0) >= q.minWidth)) return false;
@@ -692,7 +700,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       const built = /^(KUĆA|DVORIŠTE|ZGRADA|STAMBENA)/.test(f.properties.use);
       return { f, id: f.properties.id, broj: f.properties.broj, area_m2: f.properties.a, ko: f.properties.ko, ko_name: '', use: f.properties.use || null,
         land_type: l?.land_type ?? landTypeFor(built ? 'kuca' : 'zemljiste', f.properties.use), built, lng: c[0], lat: c[1], slope_pct: f.properties.sl ?? null, aspect_deg: f.properties.asp ?? null,
-        distance_m: near ? Math.round(distance(c, [near.lng, near.lat])) : null, listing: l ? { id: l.id, title: l.title, price_eur: l.price_eur, property: l.property } : null, score: undefined as number | undefined,
+        distance_m: near ? Math.round(distance(c, [near.lng, near.lat])) : null, listing: l ? { id: l.id, title: l.title, deal: l.deal, price_eur: l.price_eur, property: l.property, more: l.more } : null, score: undefined as number | undefined,
         width_m: f.properties.w ?? null, length_m: f.properties.l ?? null, axis: f.properties.ax ?? null,
         // PROBNO: vožnja ~45 km/h po cestama koje su oko 1,3 puta dulje od zračne crte
         minutes: q.drive ? Math.round((distance(c, [q.drive.lng, q.drive.lat]) * 1.3) / 750) : undefined };
@@ -719,12 +727,13 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     if (!f) throw err(404, 'Nema čestice');
     const all = await liveCentres();
     const oglas = qp.get('oglas');
-    const own = all.find((x) => x.l.parcel_ids.includes(id) && (!oglas || x.l.id === oglas));
+    const own = all.sort((x, y) => y.l.deal.localeCompare(x.l.deal)).find((x) => x.l.parcel_ids.includes(id) && (!oglas || x.l.id === oglas));
+    const deal = own?.l.deal ?? 'prodaja';
     const base = own?.area ? { area: own.area, use: own.use, centre: own.centre } : { area: f.properties.a, use: f.properties.use || null, centre: labelPoint(f.geometry) as [number, number] };
-    const rows = all.flatMap((x) => (x.area ? [{ ...x, area: x.area }] : [])).filter((x) => x.l !== own?.l && x.use === base.use && x.area >= base.area * COMPARABLE.minRatio && x.area <= base.area * COMPARABLE.maxRatio)
+    const rows = all.flatMap((x) => (x.area ? [{ ...x, area: x.area }] : [])).filter((x) => x.l !== own?.l && x.l.deal === deal && x.use === base.use && x.area >= base.area * COMPARABLE.minRatio && x.area <= base.area * COMPARABLE.maxRatio)
       .map((x) => ({ ...x, d: Math.round(distance(base.centre, x.centre)) })).filter((x) => x.d <= COMPARABLE.radiusM).sort((a, z) => a.d - z.d);
-    const per = rows.map((x) => x.l.price_eur / x.area), enough = rows.length >= COMPARABLE.minCount, r2 = (v: number) => Math.round(v * 100) / 100;
-    return out({ use: base.use, count: rows.length, enough, median_eur_m2: enough ? r2(median(per)) : null, min_eur_m2: enough ? r2(Math.min(...per)) : null, max_eur_m2: enough ? r2(Math.max(...per)) : null,
+    const per = rows.map((x) => x.l.price_eur / x.area), enough = rows.length >= COMPARABLE.minCount, k = deal === 'najam' ? 1e4 : 100, r2 = (v: number) => Math.round(v * k) / k;
+    return out({ use: base.use, deal, land_type: own?.l.land_type ?? null, count: rows.length, enough, median_eur_m2: enough ? r2(median(per)) : null, min_eur_m2: enough ? r2(Math.min(...per)) : null, max_eur_m2: enough ? r2(Math.max(...per)) : null,
       this_eur_m2: own?.area ? r2(own.l.price_eur / own.area) : null,
       items: enough ? rows.slice(0, 8).map((x) => ({ id: x.l.id, title: x.l.title, price_eur: x.l.price_eur, area_m2: x.area, dist_m: x.d, parcel_id: x.l.parcel_ids[0] })) : [] });
   }
@@ -733,7 +742,8 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     const fs = (b.ids as number[] ?? []).map((id) => parcels.get(id)).filter(Boolean) as Feature[];
     return out({ type: 'FeatureCollection', features: await Promise.all(fs.map(async (f) => ({ type: 'Feature', geometry: f.geometry, properties: {
       id: f.properties.id, broj: f.properties.broj, ko: await koName(f.properties.ko), ko_id: f.properties.ko, povrsina_m2: Math.round(f.properties.a), namjena: f.properties.use || null,
-      cijena_eur: s.listings.find((l) => isLive(l) && l.parcel_ids.includes(f.properties.id))?.price_eur ?? null } }))) });
+      najam_eur: s.listings.find((l) => isLive(l) && l.deal === 'najam' && l.parcel_ids.includes(f.properties.id))?.price_eur ?? null,
+      cijena_eur: s.listings.find((l) => isLive(l) && l.deal === 'prodaja' && l.parcel_ids.includes(f.properties.id))?.price_eur ?? null } }))) });
   }
 
   // --- tržište ---
@@ -839,11 +849,11 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       const r = M.requests.find((x) => x.id === m![1] && x.user_id === u.id);
       if (!r) throw err(404, 'Zahtjev nije pronađen');
       const listings = [];
-      for (const l of s.listings.filter((x) => isLive(x) && x.owner_id !== u.id && (!r.budget_eur || x.price_eur <= r.budget_eur))) {
+      for (const l of s.listings.filter((x) => isLive(x) && x.deal === 'prodaja' && x.owner_id !== u.id && (!r.budget_eur || x.price_eur <= r.budget_eur))) {
         const f = l.parcel_ids.map((id) => parcels.get(id)!).find((x) => x && reqMatches(r, x, l));
         if (f) listings.push({ id: l.id, title: l.title, price_eur: l.price_eur, land_type: l.land_type, parcel_id: f.properties.id, broj: f.properties.broj, ko_name: await koName(f.properties.ko) });
       }
-      const marks = await Promise.all(M.land.filter((x) => x.mode === 'public' && x.user_id !== u.id && reqMatches(r, parcels.get(x.parcel_id)!) && !s.listings.some((l) => isLive(l) && l.parcel_ids.includes(x.parcel_id))).map(async (x) => {
+      const marks = await Promise.all(M.land.filter((x) => x.mode === 'public' && x.user_id !== u.id && reqMatches(r, parcels.get(x.parcel_id)!) && !s.listings.some((l) => isLive(l) && l.deal === 'prodaja' && l.parcel_ids.includes(x.parcel_id))).map(async (x) => {
         const f = parcels.get(x.parcel_id)!;
         return { land_id: x.id, parcel_id: x.parcel_id, broj: f.properties.broj, area_m2: f.properties.a, ko_name: await koName(f.properties.ko), owner_name: publicName(s.users.find((y) => y.id === x.user_id)?.display_name ?? '?'), exchange: x.exchange };
       }));
@@ -895,10 +905,11 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       if (method === 'POST') {
         if (c.ended_at) throw err(400, 'Razgovor je završen');
         if (blockedDemo(s, c.owner_id, c.buyer_id)) throw err(403, 'Razgovor je blokiran');
-        if (!(Number(b.priceEur) >= 100)) throw err(400, 'Upiši iznos (najmanje 100 €)');
+        const l = s.listings.find((x) => x.id === c.listing_id), least = MIN_PRICE[l?.deal ?? 'prodaja'];
+        if (!(Number(b.priceEur) >= least)) throw err(400, `Upiši iznos (najmanje ${least} €)`);
         M.offers.filter((o) => o.conversation_id === c.id && o.status === 'open').forEach((o) => { o.status = 'replaced'; o.responded_at = now(); });
         M.offers.push({ id: uid(), conversation_id: c.id, sender_id: u.id, price_eur: Number(b.priceEur), conditions: b.conditions ?? '', expires_at: b.days ? new Date(Date.now() + b.days * 86400000).toISOString() : null, status: 'open', created_at: now(), responded_at: null });
-        notify(s, u.id === c.owner_id ? c.buyer_id : c.owner_id, 'offer', `Nova ponuda: ${Number(b.priceEur).toLocaleString('hr-HR')} €`, null, c.parcel_id ?? null);
+        notify(s, u.id === c.owner_id ? c.buyer_id : c.owner_id, 'offer', `Nova ponuda: ${priceText(Number(b.priceEur), l ?? { land_type: 'livada' })}`, null, c.parcel_id ?? null);
       }
       return out(offersOf(c.id, u));
     }
@@ -948,7 +959,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       };
       for (const [id, us] of Object.entries(s.interests)) us.forEach(() => add(Number(id), 'buy'));
       M.land.filter((x) => x.mode === 'public').forEach((x) => add(x.parcel_id, 'sell'));
-      s.listings.filter(isLive).forEach((l) => add(l.parcel_ids[0], 'sell'));
+      s.listings.filter((l) => isLive(l) && l.deal === 'prodaja').forEach((l) => add(l.parcel_ids[0], 'sell'));
       return out([...cells.values()].map((c) => {
         const x0 = ((c.x - 0.5) * size) / kx, x1 = ((c.x + 0.5) * size) / kx, y0 = ((c.y - 0.5) * size) / ky, y1 = ((c.y + 0.5) * size) / ky;
         return { buy: c.buy, sell: c.sell, geometry: { type: 'Polygon', coordinates: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]] } };
@@ -967,15 +978,16 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     const ids: number[] = b.parcelIds ?? [];
     if (!ids.length) throw err(400, 'Odaberi barem jednu česticu');
     if (!b.title || String(b.title).trim().length < 3) throw err(400, 'Naslov je prekratak');
-    if (!(Number(b.priceEur) >= 100)) throw err(400, 'Upiši cijenu (najmanje 100 €)');
+    const deal: Deal = b.deal ?? 'prodaja';
+    if (!(Number(b.priceEur) >= MIN_PRICE[deal])) throw err(400, `Upiši cijenu (najmanje ${MIN_PRICE[deal]} €)`);
     { const { parcels } = await load(); assertTradableDemo(s, ids.map((id) => parcels.get(id))); }
     const unit = !!b.landType && isUnit(b.landType), label = String(b.unitLabel ?? '').trim();
     if (unit && !label) throw err(400, NO_LABEL);
     if (unit && ids.length > 1) throw err(400, 'Stan, poslovni prostor i garaža mogu biti samo na jednoj čestici');
-    const taken = parcelTaken(s, ids, undefined, unit ? label : null);
+    const taken = parcelTaken(s, ids, deal, undefined, unit ? label : null);
     if (taken) throw err(409, takenText((await parcelsOf(taken))[0]?.properties.broj ?? '', unit));
     const l: L = {
-      id: uid(), owner_id: u.id, kind: b.landType ? kindOf(b.landType) : b.kind, property: b.property ?? {}, unit_label: unit ? label : null, title: String(b.title).trim(), description: b.description ?? '', price_eur: Number(b.priceEur),
+      id: uid(), owner_id: u.id, kind: b.landType ? kindOf(b.landType) : b.kind, property: b.property ?? {}, unit_label: unit ? label : null, deal, rent: deal === 'najam' ? b.rent ?? {} : {}, title: String(b.title).trim(), description: b.description ?? '', price_eur: Number(b.priceEur),
       status: 'draft', review_note: null, verified_at: null, owner_quote: b.ownerQuote || null, notes: [], story: [], day: null, photos: [], sides: [],
       land_type: b.landType ?? landTypeFor(b.kind, [...(await parcelsOf({ parcel_ids: ids } as L))].sort((x, y) => y.properties.a - x.properties.a)[0]?.properties.use),
       updated_at: now(), created_at: now(), parcel_ids: ids, documents: [], confirmed_at: null, prices: [{ price_eur: Number(b.priceEur), changed_at: now() }],
@@ -1012,22 +1024,31 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     if (sub === '' && method === 'PATCH') {
       const type: LandType = b.landType ?? l.land_type, unit = isUnit(type), label = unit ? String(b.unitLabel ?? l.unit_label ?? '').trim() : null;
       if (unit && !label) throw err(400, NO_LABEL);
-      if (type !== l.land_type || label !== l.unit_label) {
+      const deal: Deal = b.deal ?? l.deal, early = ['draft', 'rejected'].includes(l.status);
+      const newPrice = deal !== l.deal || (deal === 'najam' && isLand(type) !== isLand(l.land_type));
+      if (newPrice && !early) throw err(400, 'Nakon objave ne može se promijeniti nudi li se prodaja, najam ili zakup. Napravi novi oglas.');
+      if (deal !== l.deal && !b.priceEur) throw err(400, 'Uz promjenu ponude upiši i novu cijenu');
+      if (b.priceEur !== undefined && !(Number(b.priceEur) >= MIN_PRICE[deal])) throw err(400, `Najmanja cijena je ${MIN_PRICE[deal]} €`);
+      if (type !== l.land_type || label !== l.unit_label || deal !== l.deal) {
         if (unit && l.parcel_ids.length > 1) throw err(400, 'Stan, poslovni prostor i garaža mogu biti samo na jednoj čestici');
-        if (!['draft', 'rejected'].includes(l.status) && (unit !== isUnit(l.land_type) || label !== l.unit_label)) throw err(400, 'Nakon provjere vlasništva ne može se promijeniti što se prodaje. Napravi novi oglas.');
-        const t = parcelTaken(s, l.parcel_ids, l.id, label);
+        if (!early && (unit !== isUnit(l.land_type) || label !== l.unit_label)) throw err(400, 'Nakon provjere vlasništva ne može se promijeniti što se prodaje. Napravi novi oglas.');
+        const t = parcelTaken(s, l.parcel_ids, deal, l.id, label);
         if (t) throw err(409, takenText((await parcelsOf(t))[0]?.properties.broj ?? '', unit));
       }
       if (b.property !== undefined) l.property = b.property;
       l.unit_label = label;
+      l.deal = deal;
+      l.rent = deal === 'najam' ? b.rent ?? l.rent : {};
       if (b.title !== undefined) l.title = b.title;
       if (b.description !== undefined) l.description = b.description;
-      if (b.priceEur !== undefined && Number(b.priceEur) !== l.price_eur) {
-        if (!(Number(b.priceEur) >= 100)) throw err(400, 'Najmanja cijena je 100 €');
+      if (newPrice) {
+        l.price_eur = Number(b.priceEur ?? l.price_eur);
+        l.prices = [{ price_eur: l.price_eur, changed_at: now() }];
+      } else if (b.priceEur !== undefined && Number(b.priceEur) !== l.price_eur) {
         const from = l.price_eur;
         l.price_eur = Number(b.priceEur);
         l.prices.push({ price_eur: l.price_eur, changed_at: now() });
-        if (l.price_eur < from && isLive(l)) for (const w of watchers(s, l)) notify(s, w, 'price_drop', `Cijena snižena: ${l.title} (${from.toLocaleString('hr-HR')} € → ${l.price_eur.toLocaleString('hr-HR')} €)`, l);
+        if (l.price_eur < from && isLive(l)) for (const w of watchers(s, l)) notify(s, w, 'price_drop', `Cijena snižena: ${l.title} (${priceText(from, l)} → ${priceText(l.price_eur, l)})`, l);
       }
       if (b.ownerQuote !== undefined) l.owner_quote = b.ownerQuote.trim() || null;
       if (b.notes !== undefined) l.notes = b.notes;
@@ -1040,7 +1061,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
         if (!allowed[l.status]?.includes(b.status)) throw err(400, 'Ta promjena statusa nije moguća');
         const was = l.status;
         l.status = b.status;
-        if (b.status === 'sold') for (const w of watchers(s, l)) notify(s, w, 'sold', `Prodano: ${l.title}`, l);
+        if (b.status === 'sold') for (const w of watchers(s, l)) notify(s, w, 'sold', `${l.deal === 'najam' ? 'Iznajmljeno' : 'Prodano'}: ${l.title}`, l);
         if (was === 'paused' && b.status === 'approved') { l.confirmed_at = now(); await listingLive(s, l); }
       }
       l.updated_at = now();
@@ -1062,8 +1083,8 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     }
     if (sub === '/submit') {
       if (isUnit(l.land_type) && !l.property.living_m2) throw err(400, 'Upiši površinu u podatke o nekretnini');
-      if (needsEnergy(l.land_type) && !l.property.energy) throw err(400, 'Upiši energetski razred u podatke o nekretnini. Oglas za prodaju ga po zakonu mora imati.');
-      const t = parcelTaken(s, l.parcel_ids, l.id, l.unit_label);
+      if (needsEnergy(l.land_type) && !l.property.energy) throw err(400, 'Upiši energetski razred u podatke o nekretnini. Oglas ga po zakonu mora imati, i za prodaju i za najam.');
+      const t = parcelTaken(s, l.parcel_ids, l.deal, l.id, l.unit_label);
       if (t) throw err(409, takenText((await parcelsOf(t))[0]?.properties.broj ?? '', isUnit(l.land_type)));
       if (!l.documents.some((d) => d.doc_type === 'osobna') || !l.documents.some((d) => d.doc_type === 'zk_izvadak')) throw err(400, 'Učitaj osobnu i ZK izvadak');
       l.status = 'pending_review'; l.review_note = null;
@@ -1097,7 +1118,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     const rows = s.convs.filter((c) => c.buyer_id === u.id || c.owner_id === u.id).map((c) => {
       const x = convSummary(s, c, u);
       return {
-        id: c.id, listing_id: c.listing_id, listing_title: x.l.title, price_eur: x.l.price_eur, land_type: x.l.land_type, i_am_owner: x.mineOwner, other_name: x.other,
+        id: c.id, listing_id: c.listing_id, listing_title: x.l.title, price_eur: x.l.price_eur, land_type: x.l.land_type, deal: x.l.deal, i_am_owner: x.mineOwner, other_name: x.other,
         parcel_id: c.parcel_id ?? null, private: !!c.private, ended_at: c.ended_at ?? null, parcel_broj: '', last_body: x.last?.body ?? '', last_at: x.last?.created_at ?? c.created_at,
         unread: x.ms.filter((mm) => !mm.read_at && mm.sender_id !== u.id).length, _ids: x.l.parcel_ids,
         reply_due: x.mineOwner && x.last && x.last.sender_id !== u.id ? new Date(Date.parse(x.last.created_at) + 48 * 3600000).toISOString() : null,
@@ -1122,7 +1143,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     const x = convSummary(s, c, u);
     x.ms.forEach((mm) => { if (mm.sender_id !== u.id && !mm.read_at) mm.read_at = now(); });
     return out({
-      id: c.id, listing_id: c.listing_id, listing_title: x.l.title, price_eur: x.l.price_eur, land_type: x.l.land_type, i_am_owner: x.mineOwner, other_name: x.other,
+      id: c.id, listing_id: c.listing_id, listing_title: x.l.title, price_eur: x.l.price_eur, land_type: x.l.land_type, deal: x.l.deal, i_am_owner: x.mineOwner, other_name: x.other,
       parcel_id: c.parcel_id ?? x.l.parcel_ids[0] ?? null, private: !!c.private, ended_at: c.ended_at ?? null,
       blocked: blockedDemo(s, c.owner_id, c.buyer_id), i_blocked: (s.market?.blocks ?? []).some(([a, z]) => a === u.id && z === (x.mineOwner ? c.buyer_id : c.owner_id)),
       messages: x.ms.map((mm) => ({ id: mm.id, body: mm.body, created_at: mm.created_at, read_at: mm.read_at, mine: mm.sender_id === u.id })),
@@ -1135,9 +1156,9 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     const { parcels } = await load();
     return out(await Promise.all((s.favs[u.id] ?? []).map(async (id) => {
       const f = parcels.get(id)!;
-      const l = s.listings.find((x) => isLive(x) && x.parcel_ids.includes(id));
+      const l = s.listings.filter((x) => isLive(x) && x.parcel_ids.includes(id)).sort((x, y) => y.deal.localeCompare(x.deal) || x.price_eur - y.price_eur)[0];
       const owner = l && s.users.find((x) => x.id === l.owner_id);
-      return { id, broj: f.properties.broj, area_m2: f.properties.a, ko_name: await koName(f.properties.ko), geometry: f.geometry, price_eur: l?.price_eur ?? null, land_type: l?.land_type ?? null, owner_name: owner ? publicName(owner.display_name) : null };
+      return { id, broj: f.properties.broj, area_m2: f.properties.a, ko_name: await koName(f.properties.ko), geometry: f.geometry, price_eur: l?.price_eur ?? null, land_type: l?.land_type ?? null, deal: l?.deal ?? null, owner_name: owner ? publicName(owner.display_name) : null };
     })));
   }
   if ((m = P.match(/^\/api\/favorites\/(\d+)$/))) {
@@ -1156,7 +1177,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     return out(await Promise.all(s.searches.filter((x) => x.user_id === u.id).map(async (x) => {
       let matches = 0;
       for (const l of live) if (await searchMatches(x, l)) matches++;
-      return { id: x.id, name: x.name, kind: x.kind, land_use: x.land_use, land_type: x.land_type, max_price: x.max_price, created_at: x.created_at,
+      return { id: x.id, name: x.name, deal: x.deal ?? 'prodaja', kind: x.kind, land_use: x.land_use, land_type: x.land_type, max_price: x.max_price, created_at: x.created_at,
         area: x.area ? { type: 'Polygon', coordinates: [[...x.area, x.area[0]]] } : null, matches };
     })));
   }
@@ -1164,7 +1185,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     const u = needMe(s);
     if (!String(b.name ?? '').trim()) throw err(400, 'Upiši naziv pretrage');
     if (s.searches.filter((x) => x.user_id === u.id).length >= 20) throw err(400, 'Najviše 20 spremljenih pretraga');
-    const x: Search = { id: uid(), user_id: u.id, name: String(b.name).trim(), kind: b.kind ?? null, land_use: b.landUse ?? null, land_type: b.landType ?? null, max_price: b.maxPrice ?? null, area: b.area ?? null, created_at: now() };
+    const x: Search = { id: uid(), user_id: u.id, name: String(b.name).trim(), deal: b.deal ?? 'prodaja', kind: b.kind ?? null, land_use: b.landUse ?? null, land_type: b.landType ?? null, max_price: b.maxPrice ?? null, area: b.area ?? null, created_at: now() };
     s.searches.unshift(x);
     return out({ id: x.id });
   }
@@ -1199,7 +1220,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     const l = s.listings.find((x) => x.id === m![1]);
     if (!l || l.status !== 'pending_review') throw err(400, 'Oglas nije na provjeri');
     if (b.approve) {
-      if (parcelTaken(s, l.parcel_ids, l.id)?.status === 'approved') throw err(409, 'Čestica već ima aktivan oglas');
+      if (parcelTaken(s, l.parcel_ids, l.deal, l.id, l.unit_label)?.status === 'approved') throw err(409, 'Čestica već ima aktivan oglas');
       l.status = 'approved'; l.verified_at = now(); l.confirmed_at = now(); l.review_note = null;
       notify(s, l.owner_id, 'approved', `Tvoj oglas je objavljen: ${l.title}`, l);
       await listingLive(s, l);

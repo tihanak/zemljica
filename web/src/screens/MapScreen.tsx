@@ -3,7 +3,9 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import * as maplibregl from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { brand } from '../brand';
-import { fmtDate, fmtEur, plural, useT } from '../i18n';
+import { DealToggle } from '../components/DealFields';
+import { priceOf, type Deal } from '../lib/deal';
+import { fmtDate, plural, useT } from '../i18n';
 import { api, ApiError, DEMO, type Ko, type Lead, type LiveListing, type Parcel, type SiParcel } from '../lib/api';
 import { useConfig } from '../lib/config';
 import { bbox, contains, type Poly } from '../lib/geo';
@@ -43,7 +45,7 @@ const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (m)
 
 type Pt = [number, number];
 /** Tuđi oglas za cijelu česticu. Dijelovi zgrade (stan, prostor, garaža) ne sprječavaju novi oglas. */
-const taken = (p: Parcel) => !!p.listing && !isUnit(p.listing.land_type);
+const taken = (p: Parcel) => (p.listings ?? (p.listing ? [p.listing] : [])).some((l) => !isUnit(l.land_type));
 /** Stil je spreman kad postoji prvi sloj; isStyleLoaded() je false i dok se učitavaju izvori. */
 const onStyle = (m: maplibregl.Map, fn: () => void) => { if (m.getLayer('bg')) fn(); else m.once('load', fn); };
 /** Debljina zadana u metrima (svojstvo `m`): raste s kartom kao i čestica. */
@@ -60,6 +62,10 @@ export function MapScreen({ active }: { active: boolean }) {
   const [kos, setKos] = useState<Ko[]>([]);
   const [center, setCenter] = useState<{ lng: number; lat: number; zoom: number }>({ ...START });
   const [live, setLive] = useState<LiveListing[]>([]);
+  // karta pokazuje ili prodaju ili najam, da se cijene ne miješaju
+  const [deal, setDeal] = useState<Deal>('prodaja');
+  /** Što vlasnik nudi dok objavljuje s karte. */
+  const [offer, setOffer] = useState<Deal>('prodaja');
   const [group, setGroup] = useState<LandType | null>(null); // odabrana pločica vrste zemlje
   const [sel, setSel] = useState<Parcel | null>(null);
   // odakle je kartica otvorena: "Natrag" vraća na isto mjesto, s istim filtrima i pogledom na kartu
@@ -112,7 +118,7 @@ export function MapScreen({ active }: { active: boolean }) {
 
   const types = GROUPS.find((g) => g.key === group)?.types;
   const inArea = useCallback((l: LiveListing) => !area || contains(ringOf(area), l.lng, l.lat), [area]);
-  const isOn = useCallback((l: LiveListing) => (!types || types.includes(l.land_type)) && inArea(l), [types, inArea]);
+  const isOn = useCallback((l: LiveListing) => l.deal === deal && (!types || types.includes(l.land_type)) && inArea(l), [types, inArea, deal]);
   const visible = useMemo(() => live.filter(isOn), [live, isOn]);
 
   /** Približi česticu tako da stane iznad donje kartice. */
@@ -137,6 +143,8 @@ export function MapScreen({ active }: { active: boolean }) {
     try {
       const p = q.id ? await api<Parcel>(`/api/parcels/${q.id}${q.oglas ? `?oglas=${q.oglas}` : ''}`) : await api<Parcel>(`/api/parcels/at?lng=${q.lng}&lat=${q.lat}`);
       setSel(p);
+      // oglas otvoren iz popisa ili poveznice: karta ispod pokazuje istu ponudu
+      if ((from || q.oglas) && p.listing) setDeal(p.listing.deal);
       if (fly) focus(p);
     } catch (e) {
       if (!(e instanceof ApiError) && offlineList().length) { await fromDevice(); return; }
@@ -243,14 +251,16 @@ export function MapScreen({ active }: { active: boolean }) {
   useEffect(() => { if (active) map.current?.resize(); }, [active]);
 
   // ---- zemljice na prodaju u vidljivom području ----
+  const liveRun = useRef(0);
   const reloadLive = useCallback(() => {
     const m = map.current;
     if (!m) return;
     const b = m.getBounds();
     const pad = 0.03;
     const bbox = [b.getWest() - pad, b.getSouth() - pad, b.getEast() + pad, b.getNorth() + pad].map((n) => n.toFixed(5)).join(',');
-    api<LiveListing[]>(`/api/listings/live?bbox=${bbox}`).then(setLive).catch(() => {});
-  }, []);
+    const me = ++liveRun.current;
+    api<LiveListing[]>(`/api/listings/live?bbox=${bbox}&deal=${deal}`).then((x) => { if (me === liveRun.current) setLive(x); }).catch(() => {});
+  }, [deal]);
   useEffect(reloadLive, [center.lng, center.lat, center.zoom, reloadLive]);
 
   // u pregledu: prvi put pokaži sve primjere oglasa na ekranu
@@ -274,7 +284,7 @@ export function MapScreen({ active }: { active: boolean }) {
       (m.getSource('marks') as GeoJSONSource | undefined)?.setData(d.marks);
     });
     const made = d.tags.map((tag) => {
-      const l = tag.listing, price = tag.count > 1 ? `${t('map.from', { price: fmtEur(tag.price) })} (${tag.count})` : fmtEur(tag.price);
+      const l = tag.listing, one = priceOf(tag.price, l, t), price = tag.count > 1 ? `${t('map.from', { price: one })} (${tag.count})` : one;
       const el = document.createElement('button');
       el.className = 'price-tag';
       el.textContent = price;
@@ -418,16 +428,17 @@ export function MapScreen({ active }: { active: boolean }) {
     const id = params.get('cestica'), oglas = params.get('oglas') ?? undefined, type = params.get('vrsta') as LandType | null;
     if (!id && !params.has('trazi') && !params.has('nova')) return;
     if (params.has('nova')) { setDetail(null); setSel(null); } // nova prodaja počinje bez ranije odabrane čestice
+    if (params.has('ponuda')) setOffer(params.get('ponuda') === 'najam' ? 'najam' : 'prodaja');
     if (params.has('trazi')) setSearch(true);
     if (id) { setDetail(null); select({ id: Number(id), oglas }, true, canGoBack() && !type ? 'page' : null).then(() => { if (type && ALL_TYPES.includes(type)) setPaint(type); }); }
     const rest = new URLSearchParams(params);
-    ['cestica', 'oglas', 'trazi', 'vrsta', 'nova'].forEach((k) => rest.delete(k));
+    ['cestica', 'oglas', 'trazi', 'vrsta', 'nova', 'ponuda'].forEach((k) => rest.delete(k));
     setParams(rest, { replace: true });
   }, [active, params, setParams, select]);
   // tuđi oglas nije moja čestica: vrati se na običnu karticu
   useEffect(() => { if (selling && sel && taken(sel) && !params.has('nova')) setParams({}, { replace: true }); }, [selling, sel, params, setParams]);
   const pickLand = (type: LandType | null) => {
-    if (type && !me) { nav(`/profil?next=${encodeURIComponent(`/?prodajem=1&cestica=${sel!.id}&vrsta=${type}`)}`); return; }
+    if (type && !me) { nav(`/profil?next=${encodeURIComponent(`/?prodajem=1&cestica=${sel!.id}&vrsta=${type}&ponuda=${offer}`)}`); return; }
     setPaint(type);
   };
 
@@ -493,7 +504,7 @@ export function MapScreen({ active }: { active: boolean }) {
   const koForOffline = sel ? kos.find((k) => k.id === sel.ko_id) : koHere;
   const dataDate = kos.map((k) => k.data_updated).filter(Boolean).sort().pop();
   const place = koHere && center.zoom >= 15 ? titleCase(koHere.name) : t('map.region');
-  const onMap = live.filter(inArea);
+  const onMap = live.filter((l) => l.deal === deal && inArea(l));
   // pločica se zove kako je zemljama ovdje ime: na moru maslinik, u unutrašnjosti voćnjak
   const groupName = (key: LandType) => {
     if (REALTY_GROUPS.some((g) => g.key === key)) return t(`group.${key}` as MessageKey);
@@ -507,7 +518,7 @@ export function MapScreen({ active }: { active: boolean }) {
     radius && { key: 'circle', label: t('filters.circle', { r: fmtDistance(radius) }), clear: () => setRadius(null) },
   ].filter((f) => !!f);
   const clearAll = () => { filters.forEach((f) => f.clear()); if (found) clearFound(); };
-  const countText = (n: number) => t(plural(n, 'map.count.one', 'map.count.few', 'map.count.many'), { n });
+  const countText = (n: number) => deal === 'najam' ? t('map.rentCount', { n }) : t(plural(n, 'map.count.one', 'map.count.few', 'map.count.many'), { n });
 
   return (
     <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }}>
@@ -516,9 +527,8 @@ export function MapScreen({ active }: { active: boolean }) {
         <div ref={box} className="map" role="application" aria-label="Katastarska karta" />
 
         {!sel && (
-          <div className="where">
-            {selling && <BackButton onClick={goBack} />}
-            <h1>{selling ? t('map.pickMine') : place}</h1>
+          <div className={'where' + (selling ? '' : ' browse')}>
+            {selling ? <><BackButton onClick={goBack} /><h1>{t('map.pickMine')}</h1></> : <><h1>{place}</h1><DealToggle mode="search" value={deal} onChange={setDeal} /></>}
             {!selling && <button className="map-search" onClick={() => { setSearchTab(undefined); setSearch(true); }}>
               <Icon name="search" size={22} /><span>{t('search.bar')}</span><small>{t('search.barFilters')}</small>
             </button>}
@@ -560,19 +570,19 @@ export function MapScreen({ active }: { active: boolean }) {
         )}
 
         {!sel && !drawing && !selling && radius && (
-          <RadiusBar center={center} radius={radius} startOpen={circleList} onRadius={setRadius} onClose={() => setRadius(null)}
+          <RadiusBar center={center} radius={radius} deal={deal} startOpen={circleList} onRadius={setRadius} onClose={() => setRadius(null)}
             onPick={(id, oglas) => { setCircleList(false); select({ id, oglas }, true, 'circle'); }} />
         )}
         {!sel && !drawing && !(radius && !selling) && (
           <div className="map-foot">
             {selling ? (
-              <Link className="btn btn-block" to="/prodajem/novi">{t('map.pickByNumber')}</Link>
+              <Link className="btn btn-block" to={`/prodajem/novi?ponuda=${offer}`}>{t('map.pickByNumber')}</Link>
             ) : (area || group) && !found && (
               <div className="row pair">
                 <button className="btn" onClick={() => (me ? setPanel('save') : nav('/profil?next=/'))}><Icon name="bell" size={20} />{t('map.saveSearch')}</button>
               </div>
             )}
-            {!selling && area && !found && (
+            {!selling && area && !found && deal === 'prodaja' && (
               <button className="btn alt" onClick={() => { try { sessionStorage.setItem(AREA_KEY, JSON.stringify(area)); } catch { /* */ } nav(me ? '/trziste?novi=1' : `/profil?next=${encodeURIComponent('/trziste?novi=1')}`); }}>
                 <Icon name="hand" size={20} />{t('market.requestHere')}
               </button>
@@ -582,7 +592,7 @@ export function MapScreen({ active }: { active: boolean }) {
         )}
 
         {sel && (selling && !taken(sel) && !sel.offline ? (
-          <PaintSheet key={sel.id} parcel={sel} type={paint} onPaint={pickLand}
+          <PaintSheet key={sel.id} parcel={sel} type={paint} deal={offer} onDeal={setOffer} onPaint={pickLand}
             back={{ onClick: () => (sellFrom === sel.id ? setParams({}, { replace: true }) : setSel(null)) }} onClose={() => setSel(null)} />
         ) : (
           <ParcelSheet
@@ -618,7 +628,7 @@ export function MapScreen({ active }: { active: boolean }) {
       )))}
 
       {panel === 'save' && (
-        <SaveSearch area={area} land={group} landName={group && groupName(group)} max={visible.length} onClose={() => setPanel(null)} />
+        <SaveSearch deal={deal} area={area} land={group} landName={group && groupName(group)} max={visible.length} onClose={() => setPanel(null)} />
       )}
       {panel === 'layers' && (
         <section className="overlay sheet-panel" role="dialog" aria-label={t('layers.title')}>
@@ -680,7 +690,7 @@ export function MapScreen({ active }: { active: boolean }) {
       )}
       {detail && sel?.listing && <ParcelDetail parcel={sel} start={detail} onClose={() => setDetail(null)} />}
       {search && <SearchOverlay kos={kos} near={map.current ? map.current.getCenter().toArray() as [number, number] : undefined}
-        view={viewBox()} area={area} start={searchTab} onShow={showFound}
+        view={viewBox()} area={area} deal={deal} onDeal={setDeal} start={searchTab} onShow={showFound}
         onDraw={() => { setSearch(false); setDrawForSearch(true); startDraw(); }}
         onRadius={() => { setSearch(false); if (!radius) toggleRadius(); }}
         onClearArea={() => setArea(null)} onClose={() => setSearch(false)} onPick={(id, oglas) => { setSearch(false); select({ id, oglas }, true, 'search'); }}
@@ -690,18 +700,18 @@ export function MapScreen({ active }: { active: boolean }) {
 }
 
 /** 4. Spremi pretragu: područje + vrsta + najviša cijena → obavijest kad se pojavi novi oglas. */
-function SaveSearch({ area, land, landName, max, onClose }: { area: Pt[] | null; land: LandType | null; landName: string | null; max: number; onClose: () => void }) {
+function SaveSearch({ deal, area, land, landName, max, onClose }: { deal: Deal; area: Pt[] | null; land: LandType | null; landName: string | null; max: number; onClose: () => void }) {
   const t = useT();
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const cond = [area && t('map.area'), landName].filter(Boolean).join(', ');
+  const cond = [deal === 'najam' && t('deal.search.najam'), area && t('map.area'), landName].filter(Boolean).join(', ');
   const save = async () => {
     setBusy(true); setError(null);
     try {
       await api('/api/searches', { body: {
-        name: name.trim() || cond, area: area ?? undefined, landType: land ?? undefined,
+        name: name.trim() || cond, deal, area: area ?? undefined, landType: land ?? undefined,
         maxPrice: price ? Number(price) : undefined,
       } });
       toast(t('search.saved'));

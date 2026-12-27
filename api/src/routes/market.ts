@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { q, one, tx } from '../db.js';
 import { publicName, requireAdmin, requireUser } from '../lib/auth.js';
 import { badRequest, forbidden, HttpError, notFound } from '../lib/errors.js';
-import { LandType } from '../lib/land.js';
+import { LandType, MIN_PRICE, priceText, type Deal } from '../lib/land.js';
 import { notify } from '../lib/notify.js';
 import { publicMarkLive } from '../lib/events.js';
 
@@ -24,7 +24,6 @@ export function demandRange(n: number): string | null {
 }
 /** Najviše poruka i ponuda koje idu uz prijavu moderatorima. */
 const EVIDENCE = { messages: 50, offers: 30 };
-const eur = (n: number) => new Intl.NumberFormat('hr-HR').format(n) + ' €';
 
 /** Odgovara li čestica (p) uz moje zemljište (ol) zahtjevu kupca (r). */
 const MATCH_SQL = `
@@ -64,8 +63,8 @@ const ringWkt = (pts: [number, number][]) => {
 };
 
 async function conversationFor(id: string, userId: string) {
-  const c = await one<{ id: string; owner_id: string; buyer_id: string; title: string; ended_at: string | null; parcel_id: number | null }>(
-    'SELECT id, owner_id, buyer_id, title, ended_at, parcel_id FROM conversation_v WHERE id = $1', [id]);
+  const c = await one<{ id: string; owner_id: string; buyer_id: string; title: string; ended_at: string | null; parcel_id: number | null; deal: string; land_type: string }>(
+    'SELECT id, owner_id, buyer_id, title, ended_at, parcel_id, deal, land_type FROM conversation_v WHERE id = $1', [id]);
   if (!c) throw notFound('Razgovor nije pronađen');
   if (c.owner_id !== userId && c.buyer_id !== userId) throw forbidden();
   return { ...c, other: c.owner_id === userId ? c.buyer_id : c.owner_id };
@@ -197,13 +196,13 @@ export async function marketRoutes(app: FastifyInstance) {
     const listings = await q(
       `SELECT DISTINCT ON (l.id) l.id, l.title, l.price_eur, l.land_type, p.id AS parcel_id, p.broj, k.name AS ko_name
        FROM buyer_request r, live_listing l JOIN listing_parcel lp ON lp.listing_id = l.id JOIN parcel p ON p.id = lp.parcel_id JOIN cadastral_municipality k ON k.id = p.ko_id
-       WHERE r.id = $1 AND l.owner_id <> r.user_id AND (r.budget_eur IS NULL OR l.price_eur <= r.budget_eur)
+       WHERE r.id = $1 AND l.owner_id <> r.user_id AND l.deal = 'prodaja' AND (r.budget_eur IS NULL OR l.price_eur <= r.budget_eur)
          AND ${LISTING_MATCH_SQL} LIMIT 100`, [id]);
     const marks = await q(
       `SELECT ol.id AS land_id, p.id AS parcel_id, p.broj, p.area_m2, k.name AS ko_name, u.display_name AS owner_name, ol.exchange
        FROM buyer_request r, owner_land ol JOIN parcel p ON p.id = ol.parcel_id JOIN cadastral_municipality k ON k.id = p.ko_id JOIN app_user u ON u.id = ol.user_id
        WHERE r.id = $1 AND ol.mode = 'public' AND ol.user_id <> r.user_id AND ${MATCH_SQL.replace('NOT r.paused', 'true')}
-         AND NOT EXISTS (SELECT 1 FROM live_listing l JOIN listing_parcel lp ON lp.listing_id = l.id WHERE lp.parcel_id = p.id) LIMIT 100`, [id]);
+         AND NOT EXISTS (SELECT 1 FROM live_listing l JOIN listing_parcel lp ON lp.listing_id = l.id WHERE lp.parcel_id = p.id AND l.deal = 'prodaja') LIMIT 100`, [id]);
     const priv = r0.include_private ? await q(
       `SELECT ol.id AS land_id, k.name AS ko_name, (round(p.area_m2 / 50) * 50)::int AS approx_area_m2,
               land_type_for('zemljiste', p.land_use->0->>'name') AS land_type, ol.exchange,
@@ -260,7 +259,7 @@ export async function marketRoutes(app: FastifyInstance) {
       const r = await c.query(
         `INSERT INTO conversation (parcel_id, owner_id, buyer_id, private) VALUES ($1, $2, $3, true)
          ON CONFLICT (parcel_id, owner_id, buyer_id) WHERE listing_id IS NULL DO UPDATE SET private = true, ended_at = NULL RETURNING id`, [pi.parcel_id, pi.owner, pi.buyer]);
-      const budget = pi.budget_from || pi.budget_to ? `\n\nBudžet: ${[pi.budget_from, pi.budget_to].filter(Boolean).map((n) => eur(n!)).join(' do ')}` : '';
+      const budget = pi.budget_from || pi.budget_to ? `\n\nBudžet: ${[pi.budget_from, pi.budget_to].filter(Boolean).map((n) => priceText(n!, 'prodaja', '')).join(' do ')}` : '';
       await c.query('INSERT INTO message (conversation_id, sender_id, body) VALUES ($1, $2, $3)', [r.rows[0].id, pi.buyer, (pi.note || 'Zanima me vaše zemljište.') + budget]);
       await c.query(`UPDATE private_inquiry SET status = 'accepted', conversation_id = $2 WHERE id = $1`, [id, r.rows[0].id]);
       return r.rows[0].id as string;
@@ -282,16 +281,18 @@ export async function marketRoutes(app: FastifyInstance) {
   /** Nova ponuda ili protuponuda: zamjenjuje otvorenu ponudu. Neobvezujuće, samo zapis pregovora. */
   app.post('/api/conversations/:id/offers', { preHandler: requireUser }, async (req) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
-    const b = z.object({ priceEur: z.number().int().min(100).max(100_000_000), conditions: z.string().trim().max(1000).default(''), days: z.number().int().min(1).max(60).optional() }).parse(req.body);
+    const b = z.object({ priceEur: z.number().int().positive().max(100_000_000), conditions: z.string().trim().max(1000).default(''), days: z.number().int().min(1).max(60).optional() }).parse(req.body);
     const c = await conversationFor(id, req.user.id);
     if (c.ended_at) throw badRequest('Razgovor je završen');
+    const least = MIN_PRICE[c.deal as Deal];
+    if (b.priceEur < least) throw badRequest(`Upiši iznos (najmanje ${least} €)`);
     if (await blockedBetween(c.owner_id, c.buyer_id)) throw forbidden('Razgovor je blokiran');
     await tx(async (t) => {
       await t.query(`UPDATE offer SET status = 'replaced', responded_at = now() WHERE conversation_id = $1 AND status = 'open'`, [id]);
       await t.query(`INSERT INTO offer (conversation_id, sender_id, price_eur, conditions, expires_at) VALUES ($1, $2, $3, $4, CASE WHEN $5::int IS NULL THEN NULL ELSE now() + make_interval(days => $5::int) END)`,
         [id, req.user.id, b.priceEur, b.conditions, b.days ?? null]);
     });
-    notify(c.other, `Nova ponuda: ${eur(b.priceEur)} (${c.title})`, { kind: 'offer', parcelId: c.parcel_id ?? undefined });
+    notify(c.other, `Nova ponuda: ${priceText(b.priceEur, c.deal, c.land_type)} (${c.title})`, { kind: 'offer', parcelId: c.parcel_id ?? undefined });
     return offerList(id, req.user.id);
   });
   /** Druga strana prihvaća ili odbija; pošiljatelj može povući svoju ponudu. */
@@ -305,7 +306,7 @@ export async function marketRoutes(app: FastifyInstance) {
     if (action === 'withdraw' ? !mine : mine) throw forbidden(action === 'withdraw' ? 'Možeš povući samo svoju ponudu' : 'Na vlastitu ponudu ne možeš odgovoriti');
     const status = { accept: 'accepted', decline: 'declined', withdraw: 'withdrawn' }[action];
     await q('UPDATE offer SET status = $2, responded_at = now() WHERE id = $1', [id, status]);
-    if (action !== 'withdraw') notify(o.sender_id, `Ponuda od ${eur(o.price_eur)} je ${action === 'accept' ? 'prihvaćena' : 'odbijena'} (${c.title})`, { kind: 'offer', parcelId: c.parcel_id ?? undefined });
+    if (action !== 'withdraw') notify(o.sender_id, `Ponuda od ${priceText(o.price_eur, c.deal, c.land_type)} je ${action === 'accept' ? 'prihvaćena' : 'odbijena'} (${c.title})`, { kind: 'offer', parcelId: c.parcel_id ?? undefined });
     return offerList(o.conversation_id, req.user.id);
   });
 
@@ -367,7 +368,7 @@ export async function marketRoutes(app: FastifyInstance) {
        marks AS (
          SELECT p.geom, 1 AS buy, 0 AS sell FROM parcel_interest i JOIN parcel p ON p.id = i.parcel_id, env WHERE p.geom && env.e
          UNION ALL SELECT p.geom, 0, 1 FROM owner_land ol JOIN parcel p ON p.id = ol.parcel_id, env WHERE ol.mode = 'public' AND p.geom && env.e
-         UNION ALL SELECT p.geom, 0, 1 FROM live_listing l JOIN listing_parcel lp ON lp.listing_id = l.id JOIN parcel p ON p.id = lp.parcel_id, env WHERE p.geom && env.e
+         UNION ALL SELECT p.geom, 0, 1 FROM live_listing l JOIN listing_parcel lp ON lp.listing_id = l.id JOIN parcel p ON p.id = lp.parcel_id, env WHERE l.deal = 'prodaja' AND p.geom && env.e
        ),
        cells AS (
          SELECT ST_SnapToGrid(ST_Transform(ST_PointOnSurface(geom), 3765), 500) AS c, sum(buy)::int AS buy, sum(sell)::int AS sell FROM marks GROUP BY 1

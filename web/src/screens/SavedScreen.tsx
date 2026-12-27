@@ -1,6 +1,7 @@
 import { localSaved } from '../lib/localSaved';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { dealKey, priceOf } from '../lib/deal';
 import { fmtArea, fmtEur, useT } from '../i18n';
 import { api, type Favorite, type Notification, type SavedSearch } from '../lib/api';
 import { box, landStyle, plan, r1, ringsPath, type Rings } from '../lib/land';
@@ -91,8 +92,8 @@ function Saved() {
       <div className="bands">
         {items?.map((f) => (
           <Link key={f.id} to={`/?cestica=${f.id}`} className="band" style={landStyle(f.land_type)}>
-            <span className="grow"><b>{f.land_type ? t(`land.${f.land_type}`) : `k.č. ${f.broj}`}, {fmtArea(f.area_m2)}</b>{f.owner_name ? t('saved.soldBy', { name: f.owner_name.split(' ')[0] }) : `${t('parcel.notForSale')}, K.O. ${titleCase(f.ko_name)}`}</span>
-            {f.price_eur != null && <b>{fmtEur(f.price_eur)}</b>}
+            <span className="grow"><b>{f.land_type ? t(`land.${f.land_type}`) : `k.č. ${f.broj}`}, {fmtArea(f.area_m2)}</b>{f.owner_name ? t(dealKey(f, 'saved.soldBy', 'saved.rentedBy', 'saved.leasedBy'), { name: f.owner_name.split(' ')[0] }) : `${t('parcel.notForSale')}, K.O. ${titleCase(f.ko_name)}`}</span>
+            {f.price_eur != null && <b>{priceOf(f.price_eur, f, t)}</b>}
           </Link>
         ))}
       </div>
@@ -114,7 +115,7 @@ function Saved() {
             <div key={s.id}>
               <Icon name="area" />
               <span className="grow"><b>{s.name}</b><small>
-                {[s.area && t('map.area'), s.land_type && t(`land.${s.land_type}`), s.land_use && titleCase(s.land_use), s.max_price && `do ${fmtEur(s.max_price)}`, t('search.matches', { n: s.matches })].filter(Boolean).join(', ')}
+                {[s.deal === 'najam' && t('deal.search.najam'), s.area && t('map.area'), s.land_type && t(`land.${s.land_type}`), s.land_use && titleCase(s.land_use), s.max_price && `do ${s.land_type ? priceOf(s.max_price, s, t) : fmtEur(s.max_price)}`, t('search.matches', { n: s.matches })].filter(Boolean).join(', ')}
               </small></span>
               <button className="ib" aria-label={t('search.remove')} onClick={() => removeSearch(s.id)}><Icon name="close" size={20} /></button>
             </div>

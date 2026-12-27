@@ -37,7 +37,7 @@ export async function messageRoutes(app: FastifyInstance) {
 
   app.get('/api/conversations', { preHandler: requireUser }, async (req) => {
     const rows = await q(
-      `SELECT c.id, c.listing_id, c.parcel_id, c.private, c.ended_at, c.title AS listing_title, c.price_eur, c.land_type,
+      `SELECT c.id, c.listing_id, c.parcel_id, c.private, c.ended_at, c.title AS listing_title, c.price_eur, c.land_type, c.deal,
               (c.owner_id = $1) AS i_am_owner,
               CASE WHEN c.owner_id = $1 THEN bu.display_name ELSE ow.display_name END AS other_name,
               c.parcel_broj,
@@ -88,6 +88,7 @@ export async function messageRoutes(app: FastifyInstance) {
       listing_title: c.listing_title,
       price_eur: c.price_eur,
       land_type: c.land_type,
+      deal: c.deal,
       parcel_id: c.parcel_id,
       parcel_broj: c.parcel_broj,
       private: c.private,
@@ -119,10 +120,10 @@ export async function messageRoutes(app: FastifyInstance) {
     q(
       `SELECT p.id, p.broj, p.area_m2, k.name AS ko_name,
               ST_X(ST_PointOnSurface(p.geom)) AS lng, ST_Y(ST_PointOnSurface(p.geom)) AS lat,
-              ST_AsGeoJSON(p.geom, 7)::json AS geometry, l.price_eur, l.land_type, l.owner_name
+              ST_AsGeoJSON(p.geom, 7)::json AS geometry, l.price_eur, l.land_type, l.deal, l.owner_name
        FROM favorite f JOIN parcel p ON p.id = f.parcel_id JOIN cadastral_municipality k ON k.id = p.ko_id
-       LEFT JOIN LATERAL (SELECT ll.price_eur, ll.land_type, u.display_name AS owner_name
-         FROM live_listing ll JOIN listing_parcel lp ON lp.listing_id = ll.id JOIN app_user u ON u.id = ll.owner_id WHERE lp.parcel_id = p.id ORDER BY ll.price_eur LIMIT 1) l ON true
+       LEFT JOIN LATERAL (SELECT ll.price_eur, ll.land_type, ll.deal, u.display_name AS owner_name
+         FROM live_listing ll JOIN listing_parcel lp ON lp.listing_id = ll.id JOIN app_user u ON u.id = ll.owner_id WHERE lp.parcel_id = p.id ORDER BY ll.deal DESC, ll.price_eur LIMIT 1) l ON true
        WHERE f.user_id = $1 ORDER BY f.created_at DESC`,
       [req.user.id],
     ).then((rows) => rows.map((r) => ({ ...r, owner_name: r.owner_name && publicName(r.owner_name) }))),
