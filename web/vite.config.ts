@@ -14,13 +14,13 @@ export default defineConfig({
     react(),
     !demo && VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: `${brand.name} ${brand.byline}`,
         short_name: brand.name,
         description: brand.tagline,
         lang: 'hr',
-        theme_color: brand.colors.pine,
+        theme_color: brand.colors.head,
         background_color: brand.colors.white,
         display: 'standalone',
         orientation: 'portrait',

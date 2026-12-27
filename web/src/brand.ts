@@ -2,32 +2,35 @@
  * Brend na jednom mjestu: ime, boje, fontovi, početni prikaz karte.
  * Smjer "Polja": boja govori kakva je zemlja. Oglas, poruka i oznaka na karti preuzimaju
  * boju svoje zemlje, a sve ostalo je bijelo i tinta.
- * Boje se u CSS prenose kao varijable (--ink, --pine ...).
+ * Boje se u CSS prenose kao varijable (--ink, --head ...).
+ * Znak, natpis i slogan su crteži u public/logo/, pa ne ovise o fontu ni o veličini teksta na uređaju.
  */
 export const brand = {
   name: 'zemljica',
   byline: 'by Landkin',
+  slogan: 'Stavi šapu na svoju zemljicu',
   tagline: 'Zemljice na prodaju izravno od provjerenih vlasnika',
   colors: {
-    ink: '#10291F',    // tekst, glavni gumb, obrub odabrane čestice
-    pine: '#0B3D2E',   // zaglavlje s logom
-    pineSoft: '#C9DCD2', // sporedni tekst u zaglavlju
+    ink: '#12222E',    // tekst, glavni gumb, obrub odabrane čestice
+    head: '#17384F',   // zaglavlje s logom
+    headText: '#F1E9D8', // natpis i ikone u zaglavlju
+    headSoft: '#CDD5D9', // sporedni tekst u zaglavlju
     white: '#FFFFFF',  // čestice koje nisu na prodaju, podloga
-    soft: '#5B6B62',   // sporedni tekst na bijelom
-    road: '#E3EBDC',   // isključena vrsta zemlje, mirne plohe
-    path: '#DBE6D3',   // ceste i putovi na karti
-    hedge: '#C3CFBE',  // međa na karti
-    off: '#ECEEE6',    // zemljica izvan odabrane vrste
-    sea: '#AEE0F0',    // voda na karti
+    soft: '#55646E',   // sporedni tekst na bijelom
+    road: '#E5E9EB',   // isključena vrsta zemlje, mirne plohe
+    path: '#DDE2E4',   // ceste i putovi na karti
+    hedge: '#C0C9CE',  // međa na karti
+    off: '#EDEFF0',    // zemljica izvan odabrane vrste
+    sea: '#BAD8E4',    // voda na karti
     alert: '#D4342C',
   },
   /** Vrste zemlje: boja plohe, boja teksta na njoj i boja uzorka (redovi loze, krošnje, brazde). */
   land: {
-    maslinik: { color: '#A9BF3A', text: '#10291F', mark: '#8DA325' },
-    vocnjak: { color: '#A9BF3A', text: '#10291F', mark: '#8DA325' },
+    maslinik: { color: '#A9BF3A', text: '#12222E', mark: '#8DA325' },
+    vocnjak: { color: '#A9BF3A', text: '#12222E', mark: '#8DA325' },
     vinograd: { color: '#8C1F56', text: '#FFFFFF', mark: '#A8447A' },
-    oranica: { color: '#FFC91F', text: '#10291F', mark: '#E6AE00' },
-    livada: { color: '#3DBB74', text: '#10291F', mark: '#25985A' },
+    oranica: { color: '#FFC91F', text: '#12222E', mark: '#E6AE00' },
+    livada: { color: '#3DBB74', text: '#12222E', mark: '#25985A' },
     suma: { color: '#0F6A50', text: '#FFFFFF', mark: '#23836A' },
     kuca: { color: '#D4342C', text: '#FFFFFF', mark: '#D4342C' },
   },

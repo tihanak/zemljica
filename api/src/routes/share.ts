@@ -8,8 +8,8 @@ const eur = (n: number) => new Intl.NumberFormat('hr-HR').format(n) + ' €';
 
 /** Boja zemlje i teksta na njoj, kao u web/src/brand.ts. */
 const LAND: Record<string, [string, string]> = {
-  maslinik: ['#A9BF3A', '#10291F'], vocnjak: ['#A9BF3A', '#10291F'], vinograd: ['#8C1F56', '#FFFFFF'], oranica: ['#FFC91F', '#10291F'],
-  livada: ['#3DBB74', '#10291F'], suma: ['#0F6A50', '#FFFFFF'], kuca: ['#D4342C', '#FFFFFF'],
+  maslinik: ['#A9BF3A', '#12222E'], vocnjak: ['#A9BF3A', '#12222E'], vinograd: ['#8C1F56', '#FFFFFF'], oranica: ['#FFC91F', '#12222E'],
+  livada: ['#3DBB74', '#12222E'], suma: ['#0F6A50', '#FFFFFF'], kuca: ['#D4342C', '#FFFFFF'],
 };
 
 /** Oblik čestice kao SVG put u okviru 0..1000 (isti postupak kao u aplikaciji). */
@@ -55,17 +55,17 @@ export async function shareRoutes(app: FastifyInstance) {
 @font-face{font-family:"Sofia Sans Extra Condensed";font-weight:1 1000;src:url(/fonts/sofia-sans-extra-condensed-latin-ext.woff2);unicode-range:U+0100-02BA,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C4}
 @font-face{font-family:"Sofia Sans Extra Condensed";font-weight:1 1000;src:url(/fonts/sofia-sans-extra-condensed-latin.woff2);unicode-range:U+0000-00FF,U+2000-206F,U+20AC,U+2212}
 *{box-sizing:border-box}body{margin:0;font:400 16px/1.4 "Sofia Sans",system-ui,sans-serif;background:${land[0]};color:${land[1]}}
-header{background:#0B3D2E;color:#fff;padding:16px 20px}header b,.q,.p,h1{font-family:"Sofia Sans Extra Condensed","Arial Narrow",sans-serif;font-weight:800}header b{font-size:36px;line-height:1}header small{font-size:13px;color:#C9DCD2;margin-left:8px}
+header{background:#17384F;padding:14px 20px;display:flex;align-items:center;gap:10px}header span{display:grid;gap:6px}header img{display:block;width:auto;max-width:100%}.q,.p,h1{font-family:"Sofia Sans Extra Condensed","Arial Narrow",sans-serif;font-weight:800}
 main{max-width:560px;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:16px}img{width:100%;display:block}svg{width:100%;max-width:300px;align-self:center}
 .q{font-size:44px;line-height:.94;margin:0;text-wrap:balance}.p{font-size:64px;line-height:.86}h1{font-size:26px;line-height:1;margin:0}
-a.b{display:block;text-align:center;background:#10291F;color:#fff;font-weight:700;text-decoration:none;padding:17px;border-radius:4px;font-size:18px}small.s{font-size:14px}</style></head>
-<body><header><b>zemljica</b><small>by Landkin</small></header><main>
+a.b{display:block;text-align:center;background:#12222E;color:#fff;font-weight:700;text-decoration:none;padding:17px;border-radius:4px;font-size:18px}small.s{font-size:14px}</style></head>
+<body><header><img src="/logo/znak.svg" alt="" width="46" height="50"><span><img src="/logo/natpis.svg" alt="zemljica by Landkin" height="30"><img src="/logo/slogan.svg" alt="Stavi šapu na svoju zemljicu" height="25"></span></header><main>
 ${img ? `<img src="${esc(img)}" alt="">` : ''}
 ${l.owner_quote ? `<p class="q">„${esc(l.owner_quote)}”</p>` : ''}
 <div class="p">${esc(eur(l.price_eur))}</div>
 <h1>${esc(l.title)}</h1>
 <div>k.č. ${esc(l.brojevi)}, K.O. ${esc(l.ko)}, ${esc(new Intl.NumberFormat('hr-HR').format(Math.round(l.area)))} m²</div>
-<svg viewBox="0 0 1000 1000" role="img" aria-label="Oblik čestice"><path d="${shapePath(l.geometry)}" fill="#fff" stroke="#10291F" stroke-width="14" stroke-linejoin="round"/></svg>
+<svg viewBox="0 0 1000 1000" role="img" aria-label="Oblik čestice"><path d="${shapePath(l.geometry)}" fill="#fff" stroke="#12222E" stroke-width="14" stroke-linejoin="round"/></svg>
 <small class="s">${esc(publicName(l.display_name))} prodaje izravno, provjereno vlasništvo. Bez agencije i bez provizije.</small>
 <a class="b" href="/?cestica=${esc(l.parcel_id)}">Otvori na karti i javi se vlasniku</a>
 <small class="s">Sadrži podatke Državne geodetske uprave.</small>

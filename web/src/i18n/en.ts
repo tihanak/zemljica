@@ -7,6 +7,8 @@ export const en: Partial<Record<MessageKey, string>> = {
   'nav.sell': 'Sell',
   'nav.messages': 'Messages',
   'nav.profile': 'Profile',
+  'intro.open': 'Open the map',
+
   'map.myLocation': 'My location',
   'map.search': 'Find a parcel',
   'map.zoomIn': 'Zoom in to see parcels',

@@ -6,7 +6,7 @@ Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš č
 
 **Pokrivenost:** uvoz radi za cijelu Hrvatsku (svih ~3.500 katastarskih općina iz DGU ATOM servisa). Za lokalni razvoj dovoljna su 4 k.o. oko Varaždina.
 
-> Dizajn „Polja": boja govori kakva je zemlja (maslinik, voćnjak, vinograd, oranica, livada, šuma, kuća), a oglas i razgovor preuzimaju boju svoje zemlje. Kupac u „Obiđi među" hoda granicom čestice, a vlasnik uz svaku stranu napiše što je ondje; strane svijeta i duljine računaju se iz katastra. Spremljene zemljice prikazuju se u istom mjerilu. Ime, boje zemlje i fontovi su u [`web/src/brand.ts`](web/src/brand.ts) i [`web/src/styles.css`](web/src/styles.css), ikone u `web/public/`, a tekstovi sučelja u [`web/src/i18n/`](web/src/i18n/) (hrvatski + engleski). Prethodni dizajn „Zemljica 2" sačuvan je u povijesti grane `mvp-varazdin`.
+> Dizajn „Polja": boja govori kakva je zemlja (maslinik, voćnjak, vinograd, oranica, livada, šuma, kuća), a oglas i razgovor preuzimaju boju svoje zemlje. Kupac u „Obiđi među" hoda granicom čestice, a vlasnik uz svaku stranu napiše što je ondje; strane svijeta i duljine računaju se iz katastra. Spremljene zemljice prikazuju se u istom mjerilu. Ime, boje zemlje i fontovi su u [`web/src/brand.ts`](web/src/brand.ts) i [`web/src/styles.css`](web/src/styles.css), ikone i logo u `web/public/`, a tekstovi sučelja u [`web/src/i18n/`](web/src/i18n/) (hrvatski + engleski). Prethodni dizajn „Zemljica 2" sačuvan je u povijesti grane `mvp-varazdin`.
 
 ## Što radi (MVP)
 

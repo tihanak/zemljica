@@ -3,6 +3,7 @@ import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { LangContext, useT, type Lang } from './i18n';
 import { DEMO } from './lib/api';
 import { SessionProvider, useSession } from './lib/session';
+import { Intro, introNeeded } from './components/Intro';
 import { Icon } from './components/Icon';
 import { Toaster } from './lib/toast';
 import { MapScreen } from './screens/MapScreen';
@@ -37,11 +38,12 @@ function BottomNav() {
 function Shell() {
   const loc = useLocation();
   const t = useT();
+  const [intro, setIntro] = useState(() => introNeeded(loc.pathname, loc.search));
   const inThread = /^\/poruke\/.+/.test(loc.pathname);
   return (
-    <div className="app">
+    <div className={intro ? 'app with-intro' : 'app'}>
       {DEMO && <div className="demo-banner">{t('demo.banner')}</div>}
-      <main className="app-main">
+      <main className="app-main" inert={intro}>
         {/* karta ostaje montirana da se ne učitava ponovno pri promjeni kartice */}
         <div style={{ display: loc.pathname === '/' ? 'block' : 'none', position: 'absolute', inset: 0 }}>
           <MapScreen active={loc.pathname === '/'} />
@@ -58,7 +60,8 @@ function Shell() {
           <Route path="/admin" element={<AdminScreen />} />
         </Routes>
       </main>
-      {!inThread && <BottomNav />}
+      {!inThread && !intro && <BottomNav />}
+      {intro && <Intro onDone={() => setIntro(false)} />}
       <Toaster />
     </div>
   );
