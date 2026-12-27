@@ -6,6 +6,8 @@ export const hr = {
   'nav.messages': 'Poruke',
   'nav.profile': 'Profil',
 
+  'intro.open': 'Otvori kartu',
+
   'map.noWebgl': 'Ovaj preglednik ne može prikazati kartu (nema WebGL). Česticu možeš potražiti tražilicom gore desno.',
   'map.simulatedGps': 'U pregledu je lokacija simulirana (Varaždin).',
   'map.myLocation': 'Moja lokacija',
