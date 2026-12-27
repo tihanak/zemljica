@@ -2,7 +2,7 @@
 
 Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš česticu, vidiš je li na prodaju i pišeš izravno provjerenom vlasniku. Bez agencija i bez provizije. **Osnovni oglas je besplatan zauvijek**; dodatne mogućnosti (isticanje, više fotografija, izvještaj o čestici) bit će neobavezni plaćeni dodaci.
 
-**Pregled na mobitelu** (bez poslužitelja, isječak stvarnog katastra Varaždina, izmišljeni primjeri oglasa): https://claude.ai/artifact/3GBs9X2ra7nUxbatT2DuEh
+**Pregled na mobitelu** (bez poslužitelja, isječak stvarnog katastra Varaždina, izmišljeni primjeri oglasa): https://claude.ai/artifact/KKMPDZLruPQVdgPSa57Xsy (prethodni dizajn, Zemljica 2: https://claude.ai/artifact/3GBs9X2ra7nUxbatT2DuEh)
 
 **Pokrivenost:** uvoz radi za cijelu Hrvatsku (svih ~3.500 katastarskih općina iz DGU ATOM servisa). Za lokalni razvoj dovoljna su 4 k.o. oko Varaždina.
 
