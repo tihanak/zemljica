@@ -252,26 +252,50 @@ export function MapScreen({ active }: { active: boolean }) {
 
   // ---- zemljice na prodaju u vidljivom području ----
   const liveRun = useRef(0);
+  const [liveDeal, setLiveDeal] = useState<Deal | null>(null);
   const reloadLive = useCallback(() => {
     const m = map.current;
     if (!m) return;
     const b = m.getBounds();
-    const pad = 0.03;
+    const pad = DEMO ? 0.2 : 0.03; // pregled ima malo oglasa, pa ih karta uvijek zna sve
     const bbox = [b.getWest() - pad, b.getSouth() - pad, b.getEast() + pad, b.getNorth() + pad].map((n) => n.toFixed(5)).join(',');
     const me = ++liveRun.current;
-    api<LiveListing[]>(`/api/listings/live?bbox=${bbox}&deal=${deal}`).then((x) => { if (me === liveRun.current) setLive(x); }).catch(() => {});
+    api<LiveListing[]>(`/api/listings/live?bbox=${bbox}&deal=${deal}`).then((x) => { if (me === liveRun.current) { setLive(x); setLiveDeal(deal); } }).catch(() => {});
   }, [deal]);
   useEffect(reloadLive, [center.lng, center.lat, center.zoom, reloadLive]);
 
-  // u pregledu: prvi put pokaži sve primjere oglasa na ekranu
-  const fitted = useRef(false);
+  /** Dio karte koji ne prekrivaju traka s mjestom, alati i izvor podataka. */
+  const clearArea = () => {
+    const el = box.current!, h = el.clientHeight, w = el.clientWidth, top0 = el.getBoundingClientRect().top;
+    const under = (sel: string) => { const x = el.parentElement!.querySelector(sel); return x ? x.getBoundingClientRect() : null; };
+    const tools = under('.map-tools'), where = under('.where');
+    const row = !!tools && tools.width > tools.height;
+    const top = Math.min(((row ? tools!.bottom : where?.bottom) ?? top0) - top0 + 18, h - 90);
+    return { top, bottom: Math.min(44, h - top - 40), left: 44, right: row ? 44 : 84, w, h };
+  };
+  /** Ako nijedan oglas izabrane ponude nije na vidljivom dijelu karte, pokaži one u blizini. U pregledu se prvi put uvijek pokažu svi primjeri. */
+  const fittedFor = useRef<Deal | null>(null);
   useEffect(() => {
     const m = map.current;
-    if (!DEMO || fitted.current || !m || live.length < 2) return;
-    fitted.current = true;
-    const xs = live.map((l) => l.lng), ys = live.map((l) => l.lat);
-    m.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: 90, bottom: 70, left: 50, right: 90 }, maxZoom: 16, duration: 0 });
-  }, [live]);
+    if (!m || !active || liveDeal !== deal || fittedFor.current === deal) return;
+    const first = fittedFor.current === null;
+    fittedFor.current = deal;
+    const on = live.filter(isOn);
+    if (!on.length || sel || (first && !DEMO)) return;
+    const pad = clearArea();
+    const inView = on.some((l) => { const p = m.project([l.lng, l.lat]); return p.x > pad.left && p.x < pad.w - pad.right && p.y > pad.top && p.y < pad.h - pad.bottom; });
+    if (!first && inView) return;
+    const xs = on.map((l) => l.lng), ys = on.map((l) => l.lat), duration = first ? 0 : 500;
+    const padding = { top: pad.top, bottom: pad.bottom, left: pad.left, right: pad.right };
+    const all = m.cameraForBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding, maxZoom: 16 });
+    if (all?.zoom != null && all.zoom > m.getMinZoom()) { m.easeTo({ ...all, duration }); return; }
+    // niska karta (mali prozor, uvećan tekst): svi ne stanu, pa pokaži mjesto s najviše oglasa
+    const zoom = m.getMinZoom() + 0.2, k = 2 ** (zoom - m.getZoom()), halfW = (pad.w - pad.left - pad.right) / 2, halfH = (pad.h - pad.top - pad.bottom) / 2;
+    const at = on.map((l) => m.project([l.lng, l.lat]));
+    const near = at.map((a) => at.filter((b) => Math.abs(a.x - b.x) * k <= halfW && Math.abs(a.y - b.y) * k <= halfH).length);
+    const best = on[near.indexOf(Math.max(...near))];
+    m.easeTo({ center: [best.lng, best.lat], zoom, offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2], duration });
+  }, [live, liveDeal, deal, isOn, sel, active]);
 
   // ---- zemljice na prodaju: ploha, uzorak i cijena upisana u česticu ----
   const showMarks = center.zoom >= MARKS_ZOOM - 1;

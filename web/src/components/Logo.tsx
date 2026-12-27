@@ -5,7 +5,7 @@ const src = (name: string) => `${import.meta.env.BASE_URL}logo/${name}.svg`;
 /** Natpis i slogan po jeziku: "zemljica" ili "Kinland", isto pismo i isti znak. Mjere su iz crteža. */
 const ART: Record<Lang, { name: [string, number, number]; slogan: [string, number, number] }> = {
   hr: { name: ['natpis', 338, 92], slogan: ['slogan', 935, 115] },
-  en: { name: ['natpis-en', 319, 92], slogan: ['slogan-en', 1083, 128] },
+  en: { name: ['natpis-en', 319, 92], slogan: ['slogan-en', 925, 125] },
 };
 
 /** Znak (šapa od pet uskih čestica), natpis i slogan. Ime čita element koji ga okružuje. */

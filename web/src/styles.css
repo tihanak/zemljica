@@ -48,7 +48,6 @@ h3 { font-size: 28px; line-height: 1; }
 .logo-name { width: 111px; }
 .logo-slogan { width: 201px; }
 :lang(en) .logo-name { width: 105px; }
-:lang(en) .logo-slogan { width: 216px; }
 
 .intro { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: space-between; outline: none; }
 .intro-head { background: var(--head); padding: calc(28px + var(--top)) 24px 24px; }

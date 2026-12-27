@@ -13,7 +13,7 @@ export const brand = {
   name: 'zemljica',
   slogan: 'Stavi šapu na svoju zemljicu',
   /** Engleska verzija ima svoje ime i slogan; natpisi su u public/logo/*-en.svg. */
-  english: { name: 'Kinland', slogan: 'Get your paws on your own land' },
+  english: { name: 'Kinland', slogan: 'Get your paws on your land' },
   tagline: 'Zemljice na prodaju izravno od provjerenih vlasnika',
   colors: {
     ink: '#12222E',    // tekst, glavni gumb, obrub odabrane čestice

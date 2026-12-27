@@ -129,37 +129,46 @@ async function seed(): Promise<State> {
 }
 
 let state: State | null = null;
-async function db(): Promise<State> {
-  if (state) return state;
+let opening: Promise<State> | null = null;
+/** Karta, popisi i profil pitaju istodobno: svi čekaju isto, do kraja dopunjeno stanje. */
+function db(): Promise<State> {
+  return (opening ??= open().catch((e) => { opening = null; throw e; }));
+}
+async function open(): Promise<State> {
   let raw: string | null = null;
   try { raw = localStorage.getItem(KEY); } catch { /* bez spremanja */ }
-  state = raw ? JSON.parse(raw) : await seed();
+  let next: State;
+  try { next = raw ? JSON.parse(raw) : await seed(); } catch { raw = null; next = await seed(); }
   if (raw) {
     // stanje spremljeno prije novih vrsta: dodaj nove primjere i podatke o nekretnini, a sve svoje ostaje
     const { examples, parcels } = await load();
-    for (const l of state!.listings) {
+    for (const l of next.listings) {
       const ex = examples.find((x) => x.id === l.id);
       l.property ??= ex?.property ?? {}; l.unit_label ??= null; l.deal ??= 'prodaja'; l.rent ??= {};
+      // primjeri u pregledu ne smiju isteći dok netko isprobava danima
+      if (ex && l.confirmed_at && Date.now() - Date.parse(l.confirmed_at) > (CONFIRM_DAYS - 2) * 86400000) l.confirmed_at = ago(CONFIRM_DAYS - 4);
       if (ex?.photo && !l.photos.length) l.photos = [`ex-${ex.id}`];
     }
     examples.forEach((ex, i) => {
-      if (state!.listings.some((l) => l.id === ex.id)) return;
+      if (next.listings.some((l) => l.id === ex.id)) return;
       const { owner, listing } = fromExample(ex, i, parcels);
-      if (parcelTaken(state!, listing.parcel_ids, listing.deal, undefined, listing.unit_label)) return;
-      if (!state!.users.some((u) => u.id === owner.id)) state!.users.push(owner);
-      state!.listings.push(listing);
+      if (parcelTaken(next, listing.parcel_ids, listing.deal, undefined, listing.unit_label)) return;
+      if (!next.users.some((u) => u.id === owner.id)) next.users.push(owner);
+      next.listings.push(listing);
     });
   }
-  for (const l of state!.listings) for (const pid of l.photos) {
+  for (const l of next.listings) for (const pid of l.photos) {
     if (!demoPhotos.has(pid)) try { const u = localStorage.getItem(`zemljica.demo.photo.${pid}`); if (u) demoPhotos.set(pid, u); } catch { /* */ }
   }
+  state = next;
   save();
-  return state!;
+  return next;
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* pun localStorage: radimo samo u memoriji */ } };
 export function resetDemo() {
   try { Object.keys(localStorage).filter((k) => k.startsWith('zemljica.') && k !== 'zemljica.lang').forEach((k) => localStorage.removeItem(k)); } catch { /* */ }
   state = null;
+  opening = null;
 }
 
 // ---------- pomoćno ----------

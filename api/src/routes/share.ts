@@ -34,7 +34,7 @@ const TEXT = {
     open: 'Otvori na karti i javi se vlasniku', source: 'Sadrži podatke Državne geodetske uprave.', other: 'EN', otherLabel: 'Switch to English',
   },
   en: {
-    name: 'Kinland', slogan: 'Get your paws on your own land', art: '-en', gone: 'This listing is no longer active.', parcel: 'parcel', shape: 'Parcel outline', own: 'The title and quote are the owner’s own words and are not translated.',
+    name: 'Kinland', slogan: 'Get your paws on your land', art: '-en', gone: 'This listing is no longer active.', parcel: 'parcel', shape: 'Parcel outline', own: 'The title and quote are the owner’s own words and are not translated.',
     prodaja: 'is selling', najam: 'is renting it out', zakup: 'is leasing it out', direct: 'directly, ownership verified. No agency, no commission.',
     open: 'Open on the map and message the owner', source: 'Contains data of the State Geodetic Administration.', other: 'HR', otherLabel: 'Prebaci na hrvatski',
   },
