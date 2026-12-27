@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { fmtArea, fmtDate, fmtEur, isEnglish, useT } from '../i18n';
-import { isLand, isUnit, kindOf, landStyle, noteFor, pathOf, plan, box, r1, ringsPath, sidesOf, type LandType } from '../lib/land';
+import { isLand, isUnit, landStyle, noteFor, pathOf, plan, box, r1, ringsPath, sidesOf, type LandType } from '../lib/land';
 import { brand } from '../brand';
 import { dealKey, fromRentDraft, isRent, MIN_PRICE, priceOf, rentDraft, type Deal, type RentDraft } from '../lib/deal';
 import { useSession } from '../lib/session';
@@ -15,6 +15,9 @@ import { ParcelShape } from '../components/ParcelShape';
 import { NotesEditor } from '../components/NotesEditor';
 import type { DayNotes, StoryItem } from '../lib/api';
 import { Icon } from '../components/Icon';
+import { OwnerBadge } from '../components/Ownership';
+import { OwnerForm, QuickPublish } from '../components/QuickPublish';
+import { shareListing } from '../lib/share';
 import { DealToggle, RentFields } from '../components/DealFields';
 import { PropertyFields } from '../components/PropertyFields';
 import { fieldsOf, fromDraft, needsEnergy, toDraft, type PropertyDraft } from '../lib/property';
@@ -59,41 +62,32 @@ export function SellScreen() {
   );
 }
 
+type Picked = { id: number; broj: string; area_m2: number; ko_name: string; listings?: Parcel['listings']; public?: boolean };
+
 export function NewListingScreen() {
   const t = useT();
-  const nav = useNavigate();
   const [params] = useSearchParams();
   const [kos, setKos] = useState<Ko[]>([]);
-  const [parcels, setParcels] = useState<{ id: number; broj: string; area_m2: number; ko_name: string }[]>([]);
+  const [parcels, setParcels] = useState<Picked[]>([]);
   const [land, setLand] = useState<LandType | null>(null);
-  const [prop, setProp] = useState<PropertyDraft>({});
-  const [unit, setUnit] = useState('');
-  const [title, setTitle] = useState('');
-  const [quote, setQuote] = useState('');
-  const [description, setDescription] = useState('');
-  const [price, setPrice] = useState('');
   const [deal, setDeal] = useState<Deal>(params.get('ponuda') === 'najam' ? 'najam' : 'prodaja');
-  const [rent, setRent] = useState<RentDraft>(() => rentDraft());
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
   useEffect(() => { api<Ko[]>('/api/ko').then(setKos).catch(() => {}); }, []);
-  useEffect(() => {
-    const id = params.get('cestica');
-    if (id) api<Parcel>(`/api/parcels/${id}`).then((p) => { setParcels([{ id: p.id, broj: p.broj, area_m2: p.area_m2, ko_name: p.ko_name }]); setLand((x) => x ?? suggestLand(p)); }).catch(() => {});
-  }, [params]);
+  // uz česticu odmah doznajemo ima li već oglas, da vlasnik to ne sazna tek nakon SMS koda
+  const add = useCallback((id: number) => api<Parcel>(`/api/parcels/${id}`).then((p) => {
+    const it = { id: p.id, broj: p.broj, area_m2: p.area_m2, ko_name: p.ko_name, listings: p.listings, public: !!p.public_asset && p.public_asset.status !== 'unverified' };
+    setParcels((x) => (x.some((y) => y.id === p.id) ? x : [...x, it]));
+    setLand((x) => x ?? suggestLand(p));
+  }).catch(() => {}), []);
+  useEffect(() => { const id = Number(params.get('cestica')); if (id) add(id); }, [params, add]);
 
-  const create = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true); setError(null);
-    try {
-      const l = await api<Listing>('/api/listings', { body: { kind: land ? kindOf(land) : 'zemljiste', landType: land ?? undefined, property: land ? fromDraft(prop, land) : undefined, unitLabel: land && isUnit(land) ? unit.trim() : undefined, title, description, deal, rent: deal === 'najam' && land ? fromRentDraft(rent, land) : undefined, priceEur: Number(price.replace(/\D/g, '')), ownerQuote: quote || undefined, parcelIds: parcels.map((p) => p.id) } });
-      nav(`/prodajem/${l.id}`, { replace: true });
-    } catch (err: any) { setError(err.message); } finally { setBusy(false); }
-  };
+  const unit = !!land && isUnit(land);
+  const pub = parcels.find((p) => p.public);
+  const taken = parcels.flatMap((p) => (p.listings ?? []).filter((l) => l.deal === deal && !(unit && isUnit(l.land_type))).map((l) => ({ p, l })))[0];
+  const many = unit && parcels.length > 1;
 
   return (
-    <Page>
+    <div className="page"><TopBar /><div className="page-inner">
       <h1 className="page-title">{t('sell.new')}</h1>
       <section className="card">
         <h3>{t('sell.step1')}</h3>
@@ -104,43 +98,30 @@ export function NewListingScreen() {
             <button className="link" onClick={() => setParcels(parcels.filter((x) => x.id !== p.id))}>{t('sell.remove')}</button>
           </div>
         ))}
-        {kos.length > 0 && (
-          <ParcelFinder kos={kos} actionLabel={t('sell.add')} onPick={(h) => {
-            if (parcels.some((p) => p.id === h.id)) return;
-            setParcels([...parcels, h]);
-            if (!land) api<Parcel>(`/api/parcels/${h.id}`).then((p) => setLand((x) => x ?? suggestLand(p))).catch(() => {});
-          }} />
-        )}
+        {kos.length > 0 && <ParcelFinder kos={kos} actionLabel={t('sell.add')} onPick={(h) => add(h.id)} />}
+        {pub && <div className="error" role="alert">{t('sell.public', { broj: pub.broj })}</div>}
+        {taken && <div className="error" role="alert">{t('sell.taken', { broj: taken.p.broj })} <Link to={`/?cestica=${taken.p.id}&oglas=${taken.l.id}`}>{t('sell.takenOpen')}</Link></div>}
+        {many && <div className="error" role="alert">{t('sell.unitOne')}</div>}
       </section>
-
-      <form className="card" onSubmit={create}>
-        <h3>{t('sell.step2')}</h3>
-        <DealToggle mode="offer" value={deal} onChange={setDeal} />
-        <span className="label">{t('map.whichLand')}</span>
-        <LandPicker value={land} onPick={setLand} />
-        {land && <PropertyFields type={land} value={prop} onChange={setProp} unitLabel={unit} onUnitLabel={setUnit} />}
-        <div className="field">
-          <label htmlFor="quote">{t('sell.quote')}</label>
-          <textarea id="quote" className="quote-input" maxLength={200} placeholder={t('sell.quotePh')} value={quote} onChange={(e) => setQuote(e.target.value)} />
-          <span className="hint">{t('sell.quoteHint')}</span>
-        </div>
-        <div className="field"><label htmlFor="title">{t('sell.titleLabel')}</label><input id="title" required minLength={3} maxLength={120} placeholder={t('sell.titlePh')} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
-        <div className="field"><label htmlFor="desc">{t('sell.desc')}</label><textarea id="desc" maxLength={4000} placeholder={t('sell.descPh')} value={description} onChange={(e) => setDescription(e.target.value)} /></div>
-        <div className="field"><label htmlFor="price">{t(dealKey({ deal, land_type: land }, 'sell.price', 'rent.priceMonth', 'rent.priceYear'))}</label><input id="price" required inputMode="numeric" placeholder={deal === 'najam' ? '500' : '25000'} value={price} onChange={(e) => setPrice(e.target.value)} /></div>
-        {deal === 'najam' && land && <RentFields type={land} value={rent} onChange={setRent} />}
-        {error && <div className="error">{error}</div>}
-        <button className="btn btn-block" disabled={busy || parcels.length === 0 || !land}>{t('sell.create')}</button>
-      </form>
-    </Page>
+      {parcels.length > 0 && (
+        <section className="card">
+          <h3>{t('sell.step2')}</h3>
+          <DealToggle mode="offer" value={deal} onChange={setDeal} />
+          <span className="label">{t('map.whichLand')}</span>
+          <LandPicker value={land} onPick={setLand} />
+          {land && <QuickPublish parcels={parcels} type={land} deal={deal} disabled={!!pub || !!taken || many} />}
+        </section>
+      )}
+    </div></div>
   );
 }
 
-function DocUpload({ listing, docType, onDone }: { listing: Listing; docType: 'osobna' | 'zk_izvadak' | 'punomoc'; onDone: (l: Listing) => void }) {
+function DocUpload({ listing, docType, onDone }: { listing: Listing; docType: 'osobna' | 'punomoc'; onDone: (l: Listing) => void }) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const have = listing.documents.filter((d) => d.doc_type === docType);
-  const editable = ['draft', 'rejected'].includes(listing.status);
+  const editable = !listing.id_sent_at;
   const upload = async (f: File) => {
     const form = new FormData();
     form.append('doc_type', docType);
@@ -167,6 +148,7 @@ function DocUpload({ listing, docType, onDone }: { listing: Listing; docType: 'o
 export function ListingScreen() {
   const t = useT();
   const { id } = useParams();
+  const [params] = useSearchParams();
   const cfg = useConfig();
   const [l, setL] = useState<Listing | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -176,7 +158,6 @@ export function ListingScreen() {
     try { setL(await api<Listing>(`/api/listings/${id}${path}`, { body: body ?? {}, method })); } catch (e: any) { setError(e.message); }
   };
   if (!l) return <Page>{error ? <div className="error">{error}</div> : <p>{t('common.loading')}</p>}</Page>;
-  const hasDocs = l.documents.some((d) => d.doc_type === 'osobna') && l.documents.some((d) => d.doc_type === 'zk_izvadak');
   const missing = isUnit(l.land_type) && !l.property.living_m2 ? 'prop.needArea' : needsEnergy(l.land_type) && !l.property.energy ? 'prop.needEnergy' : null;
 
   return (
@@ -186,6 +167,7 @@ export function ListingScreen() {
         <h1>{l.title}</h1>
         <div className="row between"><span className="price">{priceOf(l.price_eur, l, t)}</span><span>{l.is_live ? t('listing.live') : t('listing.notLive')}</span></div>
       </div>
+      {params.has('objavljeno') && l.is_live && <PublishedCard l={l} />}
       {l.interest_count > 0 && <span className="hint"><Icon name="hand" size={15} /> {t('listing.interest', { n: l.interest_count })}</span>}
       {l.status === 'approved' && <ActiveCard l={l} onConfirm={() => act('/confirm')} />}
       {['draft', 'rejected', 'approved', 'paused'].includes(l.status) && <PriceCard key={l.deal} l={l} onSave={(p, deal) => act('', { priceEur: p, deal }, 'PATCH')} />}
@@ -199,25 +181,13 @@ export function ListingScreen() {
 
       {fieldsOf(l.land_type).length > 0 && <PropertyCard key={l.land_type} listing={l} onChange={setL} />}
 
-      <section className="card">
-        <h3>{t('listing.verifyTitle')}</h3>
-        {l.status === 'pending_review' && <span className="tag">{t('listing.pendingText')}</span>}
-        {l.status === 'rejected' && <div className="error">{t('listing.rejectedText', { note: l.review_note ?? '' })}</div>}
-        {l.verified_at ? (
-          <span>✓ {fmtDate(l.verified_at)}</span>
-        ) : (
-          <>
-            <span className="hint">{t('listing.verifyText')} <a href="https://gov.hr/hr/zemljisnoknjizni-izvadak/1308" target="_blank" rel="noreferrer">{t('listing.zkLink')} ↗</a></span>
-            <DocUpload listing={l} docType="osobna" onDone={setL} />
-            <DocUpload listing={l} docType="zk_izvadak" onDone={setL} />
-            <DocUpload listing={l} docType="punomoc" onDone={setL} />
-            {['draft', 'rejected'].includes(l.status) && (
-              <>{missing && <span className="hint"><b>{t(missing)}</b></span>}
-              <button className="btn btn-block" disabled={!hasDocs || !!missing} onClick={() => act('/submit')}>{t('listing.submit')}</button></>
-            )}
-          </>
-        )}
-      </section>
+      {l.status === 'draft' ? (
+        <section className="card">
+          <h3>{t('publish.finish')}</h3>
+          {missing && <span className="hint"><b>{t(missing)}</b></span>}
+          <OwnerForm disabled={!!missing} onReady={async (ownerName) => { setL(await api<Listing>(`/api/listings/${id}/publish`, { body: { ownerName } })); }} />
+        </section>
+      ) : l.status !== 'sold' && <OwnershipCard l={l} missing={missing && t(missing)} onChange={setL} onSubmit={() => act('/submit')} />}
 
       <TextCard listing={l} onChange={setL} />
       {!isUnit(l.land_type) && <SidesCard listing={l} onChange={setL} />}
@@ -259,6 +229,42 @@ export function ListingScreen() {
   );
 }
 
+
+/** Odmah nakon objave: oglas je na karti i može se poslati dalje. */
+function PublishedCard({ l }: { l: Listing }) {
+  const t = useT();
+  const p = l.parcels[0];
+  return (
+    <section className="card done" role="status">
+      <h3>{t('publish.done')}</h3>
+      <span>{t('publish.doneText')}</span>
+      <div className="row pair">
+        <button className="btn" onClick={() => shareListing(l, l.parcels.map((x) => x.broj).join(', '), titleCase(p.ko_name), t)}>{t('parcel.share')}</button>
+        <Link className="btn alt" to={`/?cestica=${p.id}&oglas=${l.id}`}>{t('publish.see')}</Link>
+      </div>
+    </section>
+  );
+}
+
+/** Vlasništvo: što kupci sada vide i kako se osobnom dolazi do oznake "provjereni vlasnik". */
+function OwnershipCard({ l, missing, onChange, onSubmit }: { l: Listing; missing: string | null; onChange: (l: Listing) => void; onSubmit: () => void }) {
+  const t = useT();
+  const hidden = l.status === 'rejected';
+  if (l.verified_at) return <section className="card"><h3>{t('listing.verifyTitle')}</h3><OwnerBadge verifiedAt={l.verified_at} /><span className="hint">{t('parcel.verifiedHow', { date: fmtDate(l.verified_at) })}</span></section>;
+  if (l.id_sent_at || l.status === 'pending_review') return <section className="card"><h3>{t('listing.verifyTitle')}</h3><b>{t(l.status === 'pending_review' ? 'listing.pendingHidden' : 'listing.pendingText')}</b></section>;
+  return (
+    <section className="card">
+      <h3>{t('listing.verifyTitle')}</h3>
+      {hidden ? <div className="error">{t('listing.hiddenText')} {l.review_note && t('listing.rejectedText', { note: l.review_note })}</div> : <OwnerBadge verifiedAt={null} />}
+      <span>{t(hidden ? 'listing.verifyHidden' : l.name_match_at ? 'listing.verifyMatch' : 'listing.verifyText', { name: l.owner_full_name ?? '' })}</span>
+      <DocUpload listing={l} docType="osobna" onDone={onChange} />
+      <DocUpload listing={l} docType="punomoc" onDone={onChange} />
+      <span className="hint">{t('listing.docPrivacy')}</span>
+      {hidden && missing && <span className="hint"><b>{missing}</b></span>}
+      <button className="btn btn-block" disabled={!l.documents.some((d) => d.doc_type === 'osobna') || (hidden && !!missing)} onClick={onSubmit}>{t('listing.submit')}</button>
+    </section>
+  );
+}
 
 /** Priča zemljice: vlasnikova rečenica, fotografije i bilješke nacrtane po čestici. */
 function StoryCard({ listing: l, onChange }: { listing: Listing; onChange: (l: Listing) => void }) {

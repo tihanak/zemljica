@@ -461,11 +461,6 @@ export function MapScreen({ active }: { active: boolean }) {
   }, [active, params, setParams, select]);
   // tuđi oglas nije moja čestica: vrati se na običnu karticu
   useEffect(() => { if (selling && sel && taken(sel) && !params.has('nova')) setParams({}, { replace: true }); }, [selling, sel, params, setParams]);
-  const pickLand = (type: LandType | null) => {
-    if (type && !me) { nav(`/profil?next=${encodeURIComponent(`/?prodajem=1&cestica=${sel!.id}&vrsta=${type}&ponuda=${offer}`)}`); return; }
-    setPaint(type);
-  };
-
   // ---- GPS ----
   const watchId = useRef<number | null>(null);
   const showMe = (lng: number, lat: number) => (map.current?.getSource('me') as GeoJSONSource | undefined)?.setData({ type: 'Point', coordinates: [lng, lat] });
@@ -616,7 +611,7 @@ export function MapScreen({ active }: { active: boolean }) {
         )}
 
         {sel && (selling && !taken(sel) && !sel.offline ? (
-          <PaintSheet key={sel.id} parcel={sel} type={paint} deal={offer} onDeal={setOffer} onPaint={pickLand}
+          <PaintSheet key={sel.id} parcel={sel} type={paint} deal={offer} onDeal={setOffer} onPaint={setPaint}
             back={{ onClick: () => (sellFrom === sel.id ? setParams({}, { replace: true }) : setSel(null)) }} onClose={() => setSel(null)} />
         ) : (
           <ParcelSheet

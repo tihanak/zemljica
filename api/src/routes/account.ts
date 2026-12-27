@@ -3,25 +3,17 @@ import bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { one, q } from '../db.js';
-import { HttpError, badRequest, notFound } from '../lib/errors.js';
+import { badRequest, notFound } from '../lib/errors.js';
 import { requireAdmin, requireUser } from '../lib/auth.js';
 import { SRDI_SOURCE } from '../lib/publicAssets.js';
+import { limit } from '../lib/limit.js';
+import { checkCode } from './phone.js';
 import { foldText } from '../lib/text.js';
 
 // kod za oporavak: 4 skupine po 5 znakova bez znakova koji se lako zamijene (0/O, 1/I/L)
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const newCode = () => Array.from({ length: 4 }, () => Array.from(randomBytes(5), (b) => ALPHABET[b % ALPHABET.length]).join('')).join('-');
 const codeHash = (code: string) => createHash('sha256').update(code.toUpperCase().replace(/[^A-Z0-9]/g, '')).digest('hex');
-
-// jednostavno ograničenje pokušaja po ključu (u memoriji poslužitelja)
-const hits = new Map<string, number[]>();
-function limit(key: string, max: number, windowMs: number) {
-  const now = Date.now();
-  const list = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
-  if (list.length >= max) throw new HttpError(429, 'Previše pokušaja. Pokušaj ponovno kasnije.');
-  list.push(now);
-  hits.set(key, list);
-}
 
 /** Uvjet za jednu riječ upita: broj kao cijela riječ, ostalo kao dio riječi. */
 const wordCond = (w: string, i: number) =>
@@ -32,7 +24,7 @@ export async function accountRoutes(app: FastifyInstance) {
     app.jwt.sign({ id: u.id, role: u.role, name: u.display_name, tv: u.token_version }, { expiresIn: '30d' });
   const checkPassword = async (userId: string, password: string) => {
     const u = await one<{ password_hash: string }>('SELECT password_hash FROM app_user WHERE id = $1', [userId]);
-    if (!u || !(await bcrypt.compare(password, u.password_hash))) throw badRequest('Pogrešna lozinka');
+    if (!u?.password_hash || !(await bcrypt.compare(password, u.password_hash))) throw badRequest('Pogrešna lozinka');
   };
 
   /** Novi jednokratni kod zamjenjuje prethodni. Prikazuje se samo jednom; čuva se samo sažetak. */
@@ -80,8 +72,11 @@ export async function accountRoutes(app: FastifyInstance) {
 
   /** Brisanje računa: oglasi, poruke, oznake i zahtjevi idu s njim (ON DELETE CASCADE). */
   app.delete('/api/me', { preHandler: requireUser }, async (req) => {
-    const { password } = z.object({ password: z.string() }).parse(req.body ?? {});
-    await checkPassword(req.user.id, password);
+    const b = z.object({ password: z.string().optional(), code: z.string().trim().optional() }).parse(req.body ?? {});
+    // račun otvoren mobitelom nema lozinku, pa brisanje potvrđuje novi kod iz SMS-a
+    const u = await one<{ phone: string | null; password_hash: string | null }>('SELECT phone, password_hash FROM app_user WHERE id = $1', [req.user.id]);
+    if (u?.password_hash || !u?.phone) await checkPassword(req.user.id, b.password ?? '');
+    else await checkCode(u.phone, b.code ?? '');
     await q('DELETE FROM app_user WHERE id = $1', [req.user.id]);
     return { ok: true };
   });

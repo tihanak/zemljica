@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { q, one, tx } from '../db.js';
 import { config } from '../config.js';
+import { limit } from '../lib/limit.js';
 import { requireUser } from '../lib/auth.js';
 import { HttpError, badRequest, forbidden, notFound } from '../lib/errors.js';
 import { billing } from '../lib/billing.js';
@@ -47,16 +48,19 @@ const checkPrice = (n: number, deal: Deal) => {
 };
 
 const NO_LABEL = 'Upiši oznaku stana, prostora ili garaže iz ZK izvatka';
-const takenText = (broj: string, unit: boolean) => (unit ? `Na čestici ${broj} već postoji aktivan oglas za taj dio ili za cijelu česticu` : `Čestica ${broj} već ima aktivan oglas`);
+const takenText = (broj: string, unit: boolean) => (unit ? `Na čestici ${broj} već postoji aktivan oglas za taj dio ili za cijelu česticu. Ako si ti vlasnik, otvori ga i prijavi.` : `Čestica ${broj} već ima aktivan oglas. Ako si ti vlasnik, otvori ga i prijavi.`);
 
 const DOC_TYPES = ['osobna', 'zk_izvadak', 'punomoc'] as const;
 const ALLOWED_MIME = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/heic', 'image/webp']);
+
+/** Koliko oglasa s neprovjerenim vlasništvom smije istodobno biti vidljivo na jednom računu. */
+const MAX_UNVERIFIED = 5;
 
 /** Oglas s izvedenim stanjem: je li javno vidljiv i do kada traje pretplata. */
 export async function listingView(id: string) {
   return one(
     `SELECT l.id, l.owner_id, l.kind, l.title, l.description, l.deal, l.rent, l.price_eur, l.status, l.review_note, l.verified_at,
-            l.owner_quote, l.notes, l.story, l.day, l.land_type, l.property, l.unit_label, l.sides, l.created_at, l.updated_at, l.confirmed_at,
+            l.owner_full_name, l.name_match_at, l.id_sent_at, l.owner_quote, l.notes, l.story, l.day, l.land_type, l.property, l.unit_label, l.sides, l.created_at, l.updated_at, l.confirmed_at,
             (SELECT value::int FROM app_setting WHERE key = 'confirm_days') AS confirm_days,
             (SELECT coalesce(json_agg(json_build_object('price_eur', h.price_eur, 'changed_at', h.changed_at) ORDER BY h.changed_at), '[]') FROM listing_price h WHERE h.listing_id = l.id) AS price_history,
             (SELECT count(DISTINCT w.user_id)::int FROM (
@@ -76,6 +80,19 @@ export async function listingView(id: string) {
     [id],
   );
 }
+
+/** Sve što oglas mora imati prije nego što ga kupci vide. */
+async function assertComplete(l: any) {
+  if (isUnit(l.land_type) && !l.property?.living_m2) throw badRequest('Upiši površinu u podatke o nekretnini');
+  if (needsEnergy(l.land_type) && !l.property?.energy) throw badRequest('Upiši energetski razred u podatke o nekretnini. Oglas ga po zakonu mora imati, i za prodaju i za najam.');
+  const parcels = (await q<{ parcel_id: number }>('SELECT parcel_id FROM listing_parcel WHERE listing_id = $1', [l.id])).map((r) => r.parcel_id);
+  await assertTradable(parcels);
+  const taken = await parcelTaken(parcels, l.deal, l.id, l.unit_label);
+  if (taken) throw new HttpError(409, takenText(taken, isUnit(l.land_type)));
+}
+
+/** Osobna se šalje dok oglas nije provjeren, i ne dok prethodna već čeka. */
+const canSendId = (l: any) => ['approved', 'paused', 'rejected'].includes(l.status) && !l.verified_at && !l.id_sent_at;
 
 async function ownListing(id: string, userId: string) {
   const l = await one('SELECT * FROM listing WHERE id = $1', [id]);
@@ -154,8 +171,8 @@ export async function listingRoutes(app: FastifyInstance) {
     if (type !== l.land_type || label !== l.unit_label || deal !== l.deal) {
       const parcels = (await q<{ parcel_id: number }>('SELECT parcel_id FROM listing_parcel WHERE listing_id = $1', [id])).map((r) => r.parcel_id);
       if (unit && parcels.length > 1) throw badRequest('Stan, poslovni prostor i garaža mogu biti samo na jednoj čestici');
-      // provjereno je vlasništvo baš tog dijela: nakon slanja se ono što se prodaje više ne mijenja
-      if (!early && (unit !== isUnit(l.land_type) || label !== l.unit_label)) throw badRequest('Nakon provjere vlasništva ne može se promijeniti što se prodaje. Napravi novi oglas.');
+      // provjerava se vlasništvo baš tog dijela: nakon objave se ono što se nudi više ne mijenja
+      if (!early && (unit !== isUnit(l.land_type) || label !== l.unit_label)) throw badRequest('Nakon objave ne može se promijeniti što se prodaje. Napravi novi oglas.');
       const taken = await parcelTaken(parcels, deal, id, label);
       if (taken) throw new HttpError(409, takenText(taken, unit));
     }
@@ -192,11 +209,42 @@ export async function listingRoutes(app: FastifyInstance) {
     return listingView(id);
   });
 
+  /**
+   * Objava odmah: potvrđen mobitel i ime kako piše u zemljišnoj knjizi. Do provjere vlasništva
+   * oglas nosi oznaku da vlasništvo nije provjereno (verified_at je prazan).
+   */
+  app.post('/api/listings/:id/publish', { preHandler: requireUser }, async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const { ownerName } = z.object({ ownerName: z.string().trim().max(120).regex(/\S{2,}\s+\S{2,}/, 'Upiši ime i prezime kako piše u zemljišnoj knjizi') }).parse(req.body);
+    const l = await ownListing(id, req.user.id);
+    if (l.status !== 'draft') throw badRequest('Oglas je već objavljen ili čeka provjeru');
+    const u = await one<{ phone: string | null }>('SELECT phone FROM app_user WHERE id = $1', [req.user.id]);
+    if (!u?.phone) throw badRequest('Prvo potvrdi broj mobitela');
+    const n = await one<{ n: number }>(`SELECT count(*)::int AS n FROM listing WHERE owner_id = $1 AND status IN ('approved', 'paused') AND verified_at IS NULL`, [req.user.id]);
+    if (n!.n >= MAX_UNVERIFIED) throw badRequest(`Bez provjere vlasništva možeš imati najviše ${MAX_UNVERIFIED} oglasa. Pošalji osobnu iskaznicu za neki od njih.`);
+    await assertComplete(l);
+    const done = await one(`UPDATE listing SET status = 'approved', owner_full_name = $2, confirmed_at = now(), updated_at = now() WHERE id = $1 AND status = 'draft' RETURNING id`, [id, ownerName]);
+    if (done) await listingLive(id);
+    return listingView(id);
+  });
+
+  /** Prijava oglasa, i bez računa: pravi vlasnik ne mora ništa otvarati da bi se javio. */
+  app.post('/api/listings/:id/report', async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const b = z.object({ reason: z.enum(['vlasnik', 'lazno', 'netocno']), note: z.string().trim().max(1000).default(''), contact: z.string().trim().max(120).default('') }).parse(req.body);
+    if (b.reason === 'vlasnik' && b.contact.length < 5) throw badRequest('Upiši broj mobitela ili e-mail, da ti se možemo javiti');
+    limit('listing-report:' + req.ip, 10, 3600_000);
+    if (!(await one('SELECT 1 FROM live_listing WHERE id = $1', [id]))) throw notFound('Oglas nije aktivan');
+    if (req.headers.authorization) await requireUser(req);
+    await q('INSERT INTO listing_report (listing_id, reporter_id, reason, note, contact) VALUES ($1, $2, $3, $4, $5)', [id, req.user?.id ?? null, b.reason, b.note, b.contact]);
+    return { ok: true };
+  });
+
   /** Dokument za provjeru vlasništva (osobna iskaznica, ZK izvadak, punomoć). */
   app.post('/api/listings/:id/documents', { preHandler: requireUser }, async (req) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const l = await ownListing(id, req.user.id);
-    if (!['draft', 'rejected'].includes(l.status)) throw badRequest('Dokumenti se mogu dodati samo prije slanja na provjeru');
+    if (!canSendId(l)) throw badRequest('Dokumenti se mogu dodati samo prije slanja na provjeru');
     const file = await req.file();
     if (!file) throw badRequest('Nema datoteke');
     const docType = (file.fields.doc_type as any)?.value as string;
@@ -214,20 +262,18 @@ export async function listingRoutes(app: FastifyInstance) {
     return listingView(id);
   });
 
-  /** Pošalji na provjeru: traži osobnu i ZK izvadak. */
+  /**
+   * Osobna za oznaku "provjereni vlasnik". Objavljen oglas pritom ostaje vidljiv, a oglas koji smo
+   * skrili (ime se ne poklapa ili je prijavljen) vraća se tek kad provjera prođe.
+   */
   app.post('/api/listings/:id/submit', { preHandler: requireUser }, async (req) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const l = await ownListing(id, req.user.id);
-    if (!['draft', 'rejected'].includes(l.status)) throw badRequest('Oglas je već poslan na provjeru');
-    const docs = await q<{ doc_type: string }>('SELECT DISTINCT doc_type FROM verification_document WHERE listing_id = $1', [id]);
-    const have = new Set(docs.map((d) => d.doc_type));
-    if (!have.has('osobna') || !have.has('zk_izvadak')) throw badRequest('Za provjeru trebaju osobna iskaznica i zemljišnoknjižni izvadak');
-    if (isUnit(l.land_type) && !l.property?.living_m2) throw badRequest('Upiši površinu u podatke o nekretnini');
-    if (needsEnergy(l.land_type) && !l.property?.energy) throw badRequest('Upiši energetski razred u podatke o nekretnini. Oglas ga po zakonu mora imati, i za prodaju i za najam.');
-    const parcels = (await q<{ parcel_id: number }>('SELECT parcel_id FROM listing_parcel WHERE listing_id = $1', [id])).map((r) => r.parcel_id);
-    const taken = await parcelTaken(parcels, l.deal, id, l.unit_label);
-    if (taken) throw new HttpError(409, takenText(taken, isUnit(l.land_type)));
-    await q(`UPDATE listing SET status = 'pending_review', review_note = NULL, updated_at = now() WHERE id = $1`, [id]);
+    if (!canSendId(l)) throw badRequest(l.status === 'draft' ? 'Prvo objavi oglas' : 'Oglas je već poslan na provjeru');
+    if (!(await one(`SELECT 1 FROM verification_document WHERE listing_id = $1 AND doc_type = 'osobna'`, [id]))) throw badRequest('Za provjeru treba osobna iskaznica');
+    if (l.status === 'rejected') await assertComplete(l);
+    await q(
+      `UPDATE listing SET status = CASE WHEN status = 'rejected' THEN 'pending_review' ELSE status END, id_sent_at = now(), review_note = NULL, updated_at = now() WHERE id = $1`, [id]);
     return listingView(id);
   });
 

@@ -8,7 +8,7 @@ import { RequireLogin } from '../components/RequireLogin';
 import { TopBar } from '../components/TopBar';
 import { propertyLine } from '../lib/property';
 
-type Review = Listing & { owner: { display_name: string; email: string } };
+type Review = Listing & { owner: { display_name: string; email: string | null; phone: string | null }; reports: { id: string; reason: 'vlasnik' | 'lazno' | 'netocno'; note: string; contact: string; created_at: string }[] };
 
 function Queue() {
   const t = useT();
@@ -20,9 +20,9 @@ function Queue() {
   useEffect(() => { load(); }, []);
   if (me?.role !== 'admin') return <div className="page-inner"><div className="error">{t('admin.only')}</div></div>;
 
-  const decide = async (id: string, approve: boolean) => {
+  const run = async (id: string, path: string, body: object = {}) => {
     setError(null);
-    try { await api(`/api/admin/listings/${id}/decision`, { body: { approve, note: notes[id] || undefined } }); load(); } catch (e: any) { setError(e.message); }
+    try { await api(`/api/admin/listings/${id}/${path}`, { body }); load(); } catch (e: any) { setError(e.message); }
   };
 
   return (
@@ -35,7 +35,9 @@ function Queue() {
         <section key={l.id} className="card">
           <div className="row between"><h3>{l.title}</h3><span>{t(`deal.offer.${l.deal}`)}, {priceOf(l.price_eur, l, t)}</span></div>
           <span><strong>{t(`land.${l.land_type}`)}</strong>{l.unit_label && <> · {t('prop.unit')}: <strong>{l.unit_label}</strong></>}{propertyLine(l.property, t) && ` · ${propertyLine(l.property, t)}`}</span>
-          <span>{t('admin.owner')}: <strong>{l.owner.display_name}</strong> · <span>{l.owner.email}</span></span>
+          <span>{t('admin.owner')}: <strong>{l.owner_full_name ?? l.owner.display_name}</strong> · <span>{[l.owner.phone, l.owner.email].filter(Boolean).join(' · ')}</span></span>
+          <b>{t(l.is_live ? 'listing.live' : 'listing.notLive')}{l.id_sent_at || l.status === 'pending_review' ? `, ${t('admin.idSent')}` : ''}</b>
+          {l.reports.map((r) => <div key={r.id} className="error"><b>{t(`report.${r.reason}`)}</b> {r.note} {r.contact && `(${r.contact})`}</div>)}
           {l.parcels.map((p) => (
             <Link key={p.id} to={`/?cestica=${p.id}`}>{t('parcel.no', { broj: p.broj })} · {t('parcel.ko', { ko: p.ko_name })} · {fmtArea(p.area_m2)}</Link>
           ))}
@@ -46,15 +48,18 @@ function Queue() {
               </button>
             ))}
           </div>
-          <span className="hint">{fmtDate(l.documents[0]?.uploaded_at ?? new Date())}</span>
+          <span className="hint">{fmtDate(l.updated_at)}</span>
           <div className="field">
             <label htmlFor={`n-${l.id}`}>{t('admin.note')}</label>
             <input id={`n-${l.id}`} value={notes[l.id] ?? ''} onChange={(e) => setNotes({ ...notes, [l.id]: e.target.value })} />
           </div>
           <div className="row">
-            <button className="btn" style={{ flex: 1 }} onClick={() => decide(l.id, true)}>{t('admin.approve')}</button>
-            <button className="btn alt" style={{ flex: 1 }} onClick={() => decide(l.id, false)}>{t('admin.reject')}</button>
+            {l.id_sent_at || l.status === 'pending_review'
+              ? <button className="btn" style={{ flex: 1 }} onClick={() => run(l.id, 'decision', { approve: true })}>{t('admin.approve')}</button>
+              : !l.verified_at && !l.name_match_at && <button className="btn" style={{ flex: 1 }} onClick={() => run(l.id, 'name-match')}>{t('admin.nameMatch')}</button>}
+            <button className="btn alt" style={{ flex: 1 }} disabled={!notes[l.id]?.trim()} onClick={() => run(l.id, 'decision', { approve: false, note: notes[l.id] })}>{t('admin.reject')}</button>
           </div>
+          {l.reports.length > 0 && <button className="link" onClick={() => run(l.id, 'reports/close')}>{t('admin.keep')}</button>}
         </section>
       ))}
       <Reports />

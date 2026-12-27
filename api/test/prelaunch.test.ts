@@ -77,17 +77,13 @@ describe('prije lansiranja', () => {
     expect(r.status).toBe(200);
     listingId = r.body.id;
     expect(r.body.interest_count).toBe(1);
-    for (const t of ['osobna', 'zk_izvadak']) {
-      const d = doc(t);
-      await app.inject({ method: 'POST', url: `/api/listings/${listingId}/documents`, payload: d.payload, headers: { ...d.headers, authorization: `Bearer ${owner}` } });
-    }
-    expect((await call('POST', `/api/listings/${listingId}/submit`, owner)).status).toBe(200);
+    await q('UPDATE app_user SET phone = $2 WHERE id = (SELECT owner_id FROM listing WHERE id = $1)', [listingId, `+3858${String(Date.now()).slice(-8)}`]);
+    expect((await call('POST', `/api/listings/${listingId}/publish`, owner, { ownerName: 'Vlasnik Testić' })).status).toBe(200);
     const dup = await call('POST', '/api/listings', other, { kind: 'zemljiste', title: 'Isti vinograd jeftinije', priceEur: 20000, parcelIds: [P1] });
     expect(dup.status).toBe(409);
   });
 
-  it('odobrenje obavještava zainteresirane i spremljenu pretragu, jednom', async () => {
-    expect((await call('POST', `/api/admin/listings/${listingId}/decision`, admin, { approve: true })).status).toBe(200);
+  it('objava obavještava zainteresirane i spremljenu pretragu, jednom', async () => {
     await settle();
     const n = (await call('GET', '/api/notifications', buyer)).body;
     expect(n.filter((x: any) => x.listing_id === listingId)).toHaveLength(1);

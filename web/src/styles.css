@@ -539,3 +539,16 @@ button.link { background: none; border: 0; padding: 0; color: var(--ink); text-d
 .ad-tools .sq[lang] { font: 700 16px/1 var(--font-sans); }
 .intro-foot .lang-choice { margin-bottom: 12px; }
 @media (max-width: 359px) { .page .logo-slogan { display: none; } }
+
+/* objava u jednom koraku, kod iz SMS-a i oznaka vlasništva */
+.paint-form .hint, .sheet .phone-code, .sheet .photo-grid label.add { color: inherit; }
+.sheet .photo-grid label.add { border-color: currentColor; }
+.sheet .phone-code .demo-note { color: var(--ink); }
+.sms { font: 800 32px/1 var(--font-display); letter-spacing: .3em; }
+.owner-badge { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; padding: 6px 10px; border: 1.5px dashed currentColor; border-radius: 4px; font-size: 15px; font-weight: 700; line-height: 1.2; }
+.owner-badge.ok { border-style: solid; background: var(--ink); border-color: var(--ink); color: var(--white); }
+.owner-badge svg { flex: none; }
+.ad-field .owner-badge { margin-top: 14px; }
+.report { border-top: 2px solid var(--ink); padding-top: 14px; }
+.report .type-chips button[aria-pressed="true"] { background: var(--ink); color: var(--white); border-color: var(--ink); }
+.card.done { border: 2px solid var(--ink); padding: 18px; }

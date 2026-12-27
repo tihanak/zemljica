@@ -2,7 +2,7 @@
   "name": "zemljica",
   "private": true,
   "version": "0.1.0",
-  "description": "Zemljica – katastarske čestice na prodaju izravno od provjerenih vlasnika (MVP)",
+  "description": "Zemljica – katastarske čestice na prodaju izravno od vlasnika (MVP)",
   "workspaces": [
     "api",
     "web"

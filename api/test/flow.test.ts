@@ -1,6 +1,6 @@
 /**
  * Cijeli tok MVP-a na stvarnoj PostGIS bazi (DATABASE_URL), s malom testnom k.o. 999999:
- * vlasnik objavi oglas -> dokumenti -> provjera -> pretplata -> kupac vidi oglas i šalje upit.
+ * vlasnik odmah objavi oglas -> osobna i oznaka provjerenog vlasnika -> prijava -> pretplata -> kupac šalje upit.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -60,6 +60,13 @@ describe('tok: oglas, provjera, pretplata, upit', () => {
   let owner: string, buyer: string, admin: string, listingId: string, convId: string;
   let center: { lng: number; lat: number };
 
+  const sendId = async () => {
+    const m = multipart('osobna', 'osobna.pdf', 'application/pdf');
+    const r = await app.inject({ method: 'POST', url: `/api/listings/${listingId}/documents`, payload: m.body, headers: { ...m.headers, authorization: `Bearer ${owner}` } });
+    expect(r.statusCode).toBe(200);
+    return call('POST', `/api/listings/${listingId}/submit`, owner);
+  };
+
   it('pronalazi česticu dodirom i pretragom', async () => {
     const [p] = (await call('GET', `/api/parcels/search?ko=${KO}&broj=1`)).body;
     expect(p.broj).toBe('1/1');
@@ -69,7 +76,7 @@ describe('tok: oglas, provjera, pretplata, upit', () => {
     expect(at.body).toMatchObject({ broj: '1/1', ko_name: 'TESTNA', listing: null });
   });
 
-  it('vlasnik izrađuje oglas na dvije čestice i šalje dokumente', async () => {
+  it('vlasnik izrađuje oglas na dvije čestice i odmah ga objavljuje', async () => {
     owner = await register('vlasnik');
     buyer = await register('kupac');
     const r = await call('POST', '/api/listings', owner, { kind: 'zemljiste', title: 'Oranica', description: 'Test', priceEur: 20000, parcelIds: [9999990001, 9999990002] });
@@ -78,18 +85,16 @@ describe('tok: oglas, provjera, pretplata, upit', () => {
     expect(r.body.parcels).toHaveLength(2);
     listingId = r.body.id;
 
-    // bez dokumenata ne može na provjeru
-    expect((await call('POST', `/api/listings/${listingId}/submit`, owner)).status).toBe(400);
-    // tuđi oglas
-    expect((await call('POST', `/api/listings/${listingId}/submit`, buyer)).status).toBe(403);
-
-    for (const [t, f] of [['osobna', 'osobna.pdf'], ['zk_izvadak', 'zk.pdf']]) {
-      const m = multipart(t, f, 'application/pdf');
-      const res = await app.inject({ method: 'POST', url: `/api/listings/${listingId}/documents`, payload: m.body, headers: { ...m.headers, authorization: `Bearer ${owner}` } });
-      expect(res.statusCode).toBe(200);
-    }
-    const s = await call('POST', `/api/listings/${listingId}/submit`, owner);
-    expect(s.body.status).toBe('pending_review');
+    // bez potvrđenog mobitela nema objave, a tuđi oglas se ne može objaviti
+    expect((await call('POST', `/api/listings/${listingId}/publish`, owner, { ownerName: 'Vlasnik Testić' })).status).toBe(400);
+    expect((await call('POST', `/api/listings/${listingId}/publish`, buyer, { ownerName: 'Vlasnik Testić' })).status).toBe(403);
+    await q('UPDATE app_user SET phone = $2 WHERE email = $1', [`vlasnik-${run}@test.hr`, `+3859${String(run).slice(-8)}`]);
+    expect((await call('POST', `/api/listings/${listingId}/publish`, owner, { ownerName: 'Vlasnik' })).status).toBe(400);
+    const s = await call('POST', `/api/listings/${listingId}/publish`, owner, { ownerName: 'Vlasnik Testić' });
+    expect(s.body).toMatchObject({ status: 'approved', is_live: true, verified_at: null, owner_full_name: 'Vlasnik Testić' });
+    const at = await call('GET', `/api/parcels/at?lng=${center.lng}&lat=${center.lat}`);
+    expect(at.body.listing).toMatchObject({ id: listingId, verified_at: null });
+    expect(JSON.stringify(at.body)).not.toMatch(/Testić|\+385/);
   });
 
   it('druga osoba ne može oglasiti istu česticu', async () => {
@@ -97,7 +102,7 @@ describe('tok: oglas, provjera, pretplata, upit', () => {
     expect(r.status).toBe(409);
   });
 
-  it('administrator odobrava i oglas je odmah javan (besplatni oglasi)', async () => {
+  it('osobna donosi oznaku provjerenog vlasnika, a oglas je cijelo vrijeme javan', async () => {
     expect((await call('GET', '/api/admin/reviews', owner)).status).toBe(403);
     const adminToken = await register('admin');
     await q(`UPDATE app_user SET role = 'admin' WHERE email = $1`, [`admin-${run}@test.hr`]);
@@ -105,13 +110,38 @@ describe('tok: oglas, provjera, pretplata, upit', () => {
     void adminToken;
     const queue = (await call('GET', '/api/admin/reviews', admin)).body;
     expect(queue.some((l: any) => l.id === listingId)).toBe(true);
+    // bez osobne nema oznake; poklapanje imena je zasebna bilješka i miče oglas iz reda
+    expect((await call('POST', `/api/admin/listings/${listingId}/decision`, admin, { approve: true })).status).toBe(400);
+    expect((await call('POST', `/api/admin/listings/${listingId}/name-match`, owner)).status).toBe(403);
+    expect((await call('POST', `/api/admin/listings/${listingId}/name-match`, admin)).body).toMatchObject({ verified_at: null, is_live: true });
+    expect((await call('GET', '/api/admin/reviews', admin)).body.some((l: any) => l.id === listingId)).toBe(false);
+    await sendId();
     const d = await call('POST', `/api/admin/listings/${listingId}/decision`, admin, { approve: true });
     expect(d.body.status).toBe('approved');
+    expect(d.body.verified_at).toBeTruthy();
     expect(d.body.is_live).toBe(true);
     expect((await call('GET', '/api/config')).body.subscriptionsEnabled).toBe(false);
     const at = await call('GET', `/api/parcels/at?lng=${center.lng}&lat=${center.lat}`);
     expect(at.body.listing).toMatchObject({ id: listingId, price_eur: 20000, owner_name: 'vlasnik T.' });
     expect(JSON.stringify(at.body)).not.toContain('@test.hr');
+  });
+
+  it('prijavljen oglas se skriva dok vlasnik ne pošalje osobnu', async () => {
+    const report = (b: object) => call('POST', `/api/listings/${listingId}/report`, undefined, b);
+    expect((await report({ reason: 'vlasnik' })).status).toBe(400); // bez kontakta mu se ne možemo javiti
+    expect((await report({ reason: 'vlasnik', contact: '091 000 0000', note: 'To je moja oranica' })).status).toBe(200);
+    const queue = (await call('GET', '/api/admin/reviews', admin)).body;
+    expect(queue[0]).toMatchObject({ id: listingId, reports: [{ reason: 'vlasnik', contact: '091 000 0000' }] });
+    expect((await call('GET', `/api/listings/${listingId}`, owner)).body).not.toHaveProperty('reports');
+    expect((await call('POST', `/api/admin/listings/${listingId}/decision`, admin, { approve: false })).status).toBe(400);
+    const hid = await call('POST', `/api/admin/listings/${listingId}/decision`, admin, { approve: false, note: 'Ime se ne poklapa' });
+    expect(hid.body).toMatchObject({ status: 'rejected', is_live: false, verified_at: null });
+    expect((await call('POST', `/api/listings/${listingId}/publish`, owner, { ownerName: 'Vlasnik Testić' })).status).toBe(400);
+    expect((await call('PATCH', `/api/listings/${listingId}`, owner, { status: 'approved' })).status).toBe(400);
+    expect((await sendId()).body).toMatchObject({ status: 'pending_review', is_live: false });
+    const back = await call('POST', `/api/admin/listings/${listingId}/decision`, admin, { approve: true });
+    expect(back.body).toMatchObject({ status: 'approved', is_live: true });
+    expect((await call('GET', '/api/admin/reviews', admin)).body.some((l: any) => l.id === listingId)).toBe(false);
   });
 
   it('kupac šalje upit, vlasnik odgovara, nepročitane se broje', async () => {
