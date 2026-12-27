@@ -1,3 +1,4 @@
+import { assertTradable } from '../lib/publicAssets.js';
 /**
  * Tržište (prema Ivanovoj Zemljici): moje zemljište, javna oznaka "otvoren za prodaju",
  * privatni zahtjevi kupaca i upiti, anonimna potražnja, ponude i protuponude,
@@ -86,6 +87,7 @@ export async function marketRoutes(app: FastifyInstance) {
     const { parcelId } = z.object({ parcelId: z.coerce.number().int() }).parse(req.params);
     const b = Land.parse(req.body);
     if (!(await one('SELECT 1 FROM parcel WHERE id = $1', [parcelId]))) throw notFound('Čestica nije pronađena');
+    if (b.mode !== 'curious') await assertTradable([parcelId]);
     const before = await one<{ mode: string }>('SELECT mode FROM owner_land WHERE user_id = $1 AND parcel_id = $2', [req.user.id, parcelId]);
     const row = await one<{ id: string }>(
       `INSERT INTO owner_land (user_id, parcel_id, mode, min_price_eur, exchange) VALUES ($1, $2, $3, $4, $5)

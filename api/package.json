@@ -12,6 +12,8 @@
     "import": "tsx src/import/cli.ts",
     "seed": "tsx src/seed.ts",
     "export:demo": "tsx src/tools/export-demo.ts",
+    "import:public-assets": "tsx src/import/public-assets.ts",
+    "import:addresses": "tsx src/import/addresses.ts",
     "test": "vitest run"
   },
   "dependencies": {

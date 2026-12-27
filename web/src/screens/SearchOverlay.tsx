@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { fmtArea, useT } from '../i18n';
-import { api, type Ko } from '../lib/api';
+import { api, type AddressHit, type Ko } from '../lib/api';
 import { Icon } from '../components/Icon';
 
 interface Hit { id: number; broj: string; area_m2: number; ko_name: string }
@@ -51,7 +51,37 @@ export function ParcelFinder({ kos, onPick, actionLabel }: { kos: Ko[]; onPick: 
   );
 }
 
-export function SearchOverlay({ kos, onClose, onPick }: { kos: Ko[]; onClose: () => void; onPick: (id: number) => void }) {
+/** Traženje po adresi (DGU INSPIRE adrese): "Ilica 1, Zagreb", "Školska 5a Ledinec". */
+function AddressFinder({ near, onPick }: { near?: [number, number]; onPick: (h: AddressHit) => void }) {
+  const t = useT();
+  const [text, setText] = useState('');
+  const [hits, setHits] = useState<AddressHit[] | null>(null);
+  useEffect(() => {
+    const q = text.trim();
+    if (q.length < 3) { setHits(null); return; }
+    const timer = setTimeout(() => {
+      const at = near ? `&lng=${near[0]}&lat=${near[1]}` : '';
+      api<AddressHit[]>(`/api/addresses?q=${encodeURIComponent(q)}${at}`).then(setHits).catch(() => setHits([]));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [text, near]);
+  return (
+    <div className="field">
+      <label htmlFor="addr">{t('address.label')}</label>
+      <input id="addr" type="search" autoComplete="off" placeholder={t('address.ph')} value={text} onChange={(e) => setText(e.target.value)} />
+      {hits && hits.length === 0 && <span className="hint">{t('address.none')}</span>}
+      {hits && hits.length > 0 && (
+        <div className="choices">
+          {hits.map((h) => <button type="button" key={h.id} onClick={() => onPick(h)}><Icon name="gps" size={18} />{h.label}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SearchOverlay({ kos, near, onClose, onPick, onPlace }: {
+  kos: Ko[]; near?: [number, number]; onClose: () => void; onPick: (id: number) => void; onPlace: (lng: number, lat: number) => void;
+}) {
   const t = useT();
   return (
     <section className="overlay" role="dialog" aria-modal="true" aria-label={t('search.title')}>
@@ -60,6 +90,8 @@ export function SearchOverlay({ kos, onClose, onPick }: { kos: Ko[]; onClose: ()
         <div className="t"><h1>{t('search.title')}</h1></div>
       </div>
       <div className="overlay-body">
+        <AddressFinder near={near} onPick={(h) => onPlace(h.lng, h.lat)} />
+        <h2 className="or">{t('address.orParcel')}</h2>
         <ParcelFinder kos={kos} onPick={(h) => onPick(h.id)} />
       </div>
     </section>

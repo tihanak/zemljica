@@ -13,8 +13,8 @@ const Register = z.object({
 const Login = z.object({ email: z.string().trim().toLowerCase(), password: z.string() });
 
 export async function authRoutes(app: FastifyInstance) {
-  const sign = (u: { id: string; role: 'user' | 'admin'; display_name: string }) =>
-    app.jwt.sign({ id: u.id, role: u.role, name: u.display_name }, { expiresIn: '30d' });
+  const sign = (u: { id: string; role: 'user' | 'admin'; display_name: string; token_version?: number }) =>
+    app.jwt.sign({ id: u.id, role: u.role, name: u.display_name, tv: u.token_version ?? 0 }, { expiresIn: '30d' });
 
   app.post('/api/auth/register', async (req) => {
     const body = Register.parse(req.body);
@@ -22,22 +22,26 @@ export async function authRoutes(app: FastifyInstance) {
     if (exists) throw new HttpError(409, 'Račun s tim e-mailom već postoji');
     const hash = await bcrypt.hash(body.password, 10);
     const u = await one(
-      `INSERT INTO app_user (email, password_hash, display_name) VALUES ($1, $2, $3) RETURNING id, email, display_name, role`,
+      `INSERT INTO app_user (email, password_hash, display_name) VALUES ($1, $2, $3) RETURNING id, email, display_name, role, token_version`,
       [body.email, hash, body.displayName],
     );
-    return { token: sign(u), user: u };
+    const token = sign(u);
+    delete u.token_version;
+    return { token, user: u };
   });
 
   app.post('/api/auth/login', async (req) => {
     const body = Login.parse(req.body);
-    const u = await one('SELECT id, email, display_name, role, password_hash FROM app_user WHERE email = $1', [body.email]);
+    const u = await one('SELECT id, email, display_name, role, password_hash, token_version FROM app_user WHERE email = $1', [body.email]);
     if (!u || !(await bcrypt.compare(body.password, u.password_hash))) throw new HttpError(401, 'Pogrešan e-mail ili lozinka');
     delete u.password_hash;
-    return { token: sign(u), user: u };
+    const token = sign(u);
+    delete u.token_version;
+    return { token, user: u };
   });
 
   app.get('/api/me', { preHandler: requireUser }, async (req) => {
-    const u = await one('SELECT id, email, display_name, role, created_at FROM app_user WHERE id = $1', [req.user.id]);
+    const u = await one('SELECT id, email, display_name, role, created_at, recovery_issued_at IS NOT NULL AS has_recovery FROM app_user WHERE id = $1', [req.user.id]);
     if (!u) throw new HttpError(401, 'Prijavi se ponovno');
     const unread = await one<{ n: number }>(
       `SELECT count(*)::int AS n FROM message m

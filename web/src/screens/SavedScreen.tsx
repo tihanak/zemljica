@@ -1,3 +1,4 @@
+import { localSaved } from '../lib/localSaved';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { fmtArea, fmtEur, useT } from '../i18n';
@@ -123,6 +124,27 @@ function Saved() {
   );
 }
 
+/** Prije prijave: čestice spremljene u ovom pregledniku; nakon prijave prelaze na račun. */
+function GuestSaved() {
+  const t = useT();
+  const { me, loading } = useSession();
+  const ids = localSaved();
+  if (me || loading || !ids.length) return null;
+  return (
+    <div className="page-inner">
+      <h1 className="page-title">{t('nav.saved')}</h1>
+      <p>{t('saved.local', { n: ids.length })}</p>
+      <div className="lines">
+        {ids.map((id) => <Link key={id} to={`/?cestica=${id}`}><Icon name="bookmark" /><span className="grow">{t('saved.localItem')}</span></Link>)}
+      </div>
+      <Link className="btn" to="/profil?next=/spremljeno">{t('saved.signIn')}</Link>
+    </div>
+  );
+}
+
 export function SavedScreen() {
+  const { me, loading } = useSession();
+  // gost sa spremljenim česticama vidi ih ovdje; inače prijava
+  if (!me && !loading && localSaved().length) return <div className="page"><TopBar /><GuestSaved /></div>;
   return <div className="page"><TopBar /><RequireLogin><Saved /></RequireLogin></div>;
 }

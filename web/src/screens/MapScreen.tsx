@@ -537,7 +537,9 @@ export function MapScreen({ active }: { active: boolean }) {
         </section>
       )}
       {detail && sel?.listing && <ParcelDetail parcel={sel} start={detail} onClose={() => setDetail(null)} />}
-      {search && <SearchOverlay kos={kos} onClose={() => setSearch(false)} onPick={(id) => { setSearch(false); select({ id }, true); }} />}
+      {search && <SearchOverlay kos={kos} near={map.current ? map.current.getCenter().toArray() as [number, number] : undefined}
+        onClose={() => setSearch(false)} onPick={(id) => { setSearch(false); select({ id }, true); }}
+        onPlace={(lng, lat) => { setSearch(false); map.current?.flyTo({ center: [lng, lat], zoom: 18, duration: 600 }); select({ lng, lat }); }} />}
     </div>
   );
 }

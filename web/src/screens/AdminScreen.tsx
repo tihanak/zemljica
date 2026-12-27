@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fmtArea, fmtDate, fmtEur, useT } from '../i18n';
-import { api, openProtected, type Listing } from '../lib/api';
+import { api, openProtected, type Ko, type Listing, type PublicParcel } from '../lib/api';
 import { useSession } from '../lib/session';
 import { RequireLogin } from '../components/RequireLogin';
 import { TopBar } from '../components/TopBar';
@@ -55,6 +55,7 @@ function Queue() {
         </section>
       ))}
       <Reports />
+      <PublicParcels />
     </div>
   );
 }
@@ -80,6 +81,55 @@ function Reports() {
             <ul className="offer-history">{r.evidence.messages?.map((m, i) => <li key={i}>{fmtDate(m.created_at)}: {m.body}</li>)}</ul></details>
           {r.status === 'open' ? <button className="btn alt" onClick={() => close(r.id)}>{t('admin.closeReport')}</button> : <span className="hint">{t('admin.closed')}</span>}
         </section>
+      ))}
+    </>
+  );
+}
+
+/** Javna imovina: SRDI snimka i ručna isključenja (prema Ivanovom public_parcels.csv). */
+function PublicParcels() {
+  const t = useT();
+  const [items, setItems] = useState<PublicParcel[]>([]);
+  const [info, setInfo] = useState<{ snapshot: { as_of: string; matched: number } | null } | null>(null);
+  const [kos, setKos] = useState<Ko[]>([]);
+  const [ko, setKo] = useState('');
+  const [broj, setBroj] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const load = () => api<PublicParcel[]>('/api/admin/public-parcels').then(setItems).catch(() => {});
+  useEffect(() => {
+    load();
+    api<typeof info>('/api/public-assets').then(setInfo).catch(() => {});
+    api<Ko[]>('/api/ko').then(setKos).catch(() => {});
+  }, []);
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault(); setError(null);
+    try { await api('/api/admin/public-parcels', { body: { koId: Number(ko), broj: broj.trim(), note: note.trim() || undefined } }); setBroj(''); setNote(''); load(); }
+    catch (err: any) { setError(err.message); }
+  };
+  const remove = async (id: number) => { await api(`/api/admin/public-parcels/${id}`, { method: 'DELETE' }); load(); };
+  return (
+    <>
+      <h2>{t('admin.public')}</h2>
+      <p className="hint">{info?.snapshot ? t('admin.publicSnapshot', { date: fmtDate(info.snapshot.as_of), n: info.snapshot.matched }) : t('admin.publicNoSnapshot')}</p>
+      <form className="card" onSubmit={add}>
+        <span>{t('admin.publicAdd')}</span>
+        <div className="row">
+          <select aria-label={t('market.pickKo')} required value={ko} onChange={(e) => setKo(e.target.value)} style={{ flex: 2 }}>
+            <option value="">{t('market.pickKo')}</option>
+            {kos.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+          </select>
+          <input aria-label={t('search.broj')} placeholder="k.č." required value={broj} onChange={(e) => setBroj(e.target.value)} style={{ flex: 1 }} />
+        </div>
+        <input aria-label={t('admin.publicNote')} placeholder={t('admin.publicNote')} value={note} onChange={(e) => setNote(e.target.value)} />
+        {error && <div className="error">{error}</div>}
+        <button className="btn">{t('admin.publicExclude')}</button>
+      </form>
+      {items.map((x) => (
+        <div key={x.parcel_id} className="row between card">
+          <span>k.č. {x.broj}, K.O. {x.ko_name}{x.note && <small className="hint"> · {x.note}</small>}</span>
+          <button className="btn alt" onClick={() => remove(x.parcel_id)}>{t('admin.publicRemove')}</button>
+        </div>
       ))}
     </>
   );

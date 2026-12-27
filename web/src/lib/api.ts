@@ -73,10 +73,11 @@ export interface Parcel {
   geometry: GeoJSON.MultiPolygon; lng: number; lat: number; buildings: string[]; listing: ParcelListing | null;
   interest_count: number; i_am_interested: boolean; offline?: boolean;
   open_to_sell?: { id: string; name: string; exchange: boolean }[]; my_land?: { mode: LandMode; min_price_eur: number | null; exchange: boolean } | null;
+  public_asset?: PublicAsset;
 }
 export interface Ko { id: number; name: string; data_updated: string | null; west: number; south: number; east: number; north: number; parcels: number }
 export interface LiveListing { id: string; kind: 'zemljiste' | 'kuca'; land_type: LandType; geometry: GeoJSON.Geometry; title: string; price_eur: number; lng: number; lat: number; parcel_id: number; parcel_ids: number[]; area_m2: number; use: string | null }
-export interface Me { id: string; email: string; display_name: string; role: 'user' | 'admin'; unread: number; notifications: number }
+export interface Me { id: string; email: string; display_name: string; role: 'user' | 'admin'; unread: number; notifications: number; has_recovery?: boolean }
 export interface Listing {
   id: string; owner_id: string; kind: 'zemljiste' | 'kuca'; title: string; description: string; price_eur: number;
   status: 'draft' | 'pending_review' | 'approved' | 'rejected' | 'paused' | 'sold'; review_note: string | null;
@@ -111,3 +112,8 @@ export interface RequestMatches {
 }
 export interface PrivateInquiry { id: string; note: string; budget_from: number | null; budget_to: number | null; status: 'pending' | 'accepted' | 'declined'; conversation_id: string | null; created_at: string; parcel_id: number; broj: string; ko_name: string; buyer_name: string; land_type: LandType | null; min_area_m2: number | null; max_area_m2: number | null }
 export interface Offer { id: string; price_eur: number; conditions: string; expires_at: string | null; status: 'open' | 'accepted' | 'declined' | 'withdrawn' | 'replaced' | 'expired'; created_at: string; responded_at: string | null; mine: boolean }
+
+/** Registar državne imovine: public_record (SRDI), public (ručno isključeno), unverified (nema zapisa). */
+export interface PublicAsset { status: 'public_record' | 'public' | 'unverified'; partial: boolean; as_of: string | null; source: string | null }
+export interface AddressHit { id: number; label: string; town: string | null; lng: number; lat: number }
+export interface PublicParcel { parcel_id: number; broj: string; ko_name: string; note: string | null; added_at: string }

@@ -17,7 +17,7 @@ type BFeature = GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon, { use: s
 interface Ko { id: number; name: string; data_updated: string | null; west: number; south: number; east: number; north: number; parcels: number }
 interface Example { id: string; kind: 'kuca' | 'zemljiste'; title: string; description: string; price_eur: number; owner_name: string; owner_quote: string; notes: Note[]; photo: string | null; parcel_ids: number[]; story?: StoryItem[]; day?: DayNotes | null; land_type: LandType; sides?: string[] }
 
-interface User { id: string; email: string; password: string; display_name: string; role: 'user' | 'admin' }
+interface User { id: string; email: string; password: string; display_name: string; role: 'user' | 'admin'; recovery?: string | null }
 interface Doc { id: string; doc_type: 'osobna' | 'zk_izvadak' | 'punomoc'; file_name: string; uploaded_at: string }
 interface L {
   id: string; owner_id: string; kind: 'kuca' | 'zemljiste'; title: string; description: string; price_eur: number;
@@ -34,7 +34,7 @@ interface Market { land: OwnerLand[]; requests: BuyerReq[]; inquiries: Inquiry[]
 interface Msg { id: string; conversation_id: string; sender_id: string; body: string; created_at: string; read_at: string | null }
 interface Search { id: string; user_id: string; name: string; kind: string | null; land_use: string | null; land_type: LandType | null; max_price: number | null; area: [number, number][] | null; created_at: string }
 interface Notif { id: string; user_id: string; kind: string; title: string; listing_id: string | null; parcel_id: number | null; read_at: string | null; created_at: string }
-interface State { users: User[]; listings: L[]; convs: Conv[]; msgs: Msg[]; favs: Record<string, number[]>; interests: Record<string, string[]>; searches: Search[]; notifs: Notif[]; market?: Market }
+interface State { users: User[]; listings: L[]; convs: Conv[]; msgs: Msg[]; favs: Record<string, number[]>; interests: Record<string, string[]>; searches: Search[]; notifs: Notif[]; market?: Market; publicParcels?: { parcel_id: number; note: string | null; added_at: string }[] }
 
 // ---------- statični podaci ----------
 let data: Promise<{ parcels: Map<number, Feature>; list: Feature[]; buildings: BFeature[]; kos: Ko[]; examples: Example[] }> | null = null;
@@ -224,6 +224,7 @@ async function parcelView(s: State, f: Feature) {
       .map((x) => ({ id: x.id, name: publicName(s.users.find((u) => u.id === x.user_id)?.display_name ?? '?'), exchange: x.exchange })),
     my_land: (() => { const x = (s.market?.land ?? []).find((y) => y.parcel_id === p.id && y.user_id === getToken()); return x ? { mode: x.mode, min_price_eur: x.min_price_eur, exchange: x.exchange } : null; })(),
     interest_count: (s.interests[p.id] ?? []).length, i_am_interested: (s.interests[p.id] ?? []).includes(getToken() ?? '-'),
+    public_asset: publicDemo(s, f) ? { status: 'public' as const, partial: false, as_of: null, source: null } : { status: 'unverified' as const, partial: false, as_of: null, source: null },
   };
 }
 
@@ -253,6 +254,19 @@ const OWNER_REPLIES = [
 
 // ---------- tržište (moje zemljište, zahtjevi kupaca, ponude) ----------
 const mk = (s: State): Market => (s.market ??= { land: [], requests: [], inquiries: [], offers: [], blocks: [], reports: [] });
+// Demo nema snimku registra državne imovine: putovi i vodotoci te ručna isključenja vrijede kao javna imovina.
+const PUBLIC_USE = /\b(PUT|CESTA|ULICA|VODOTOK|POTOK|KANAL)\b/;
+function publicDemo(s: State, f: Feature | undefined) {
+  if (!f) return false;
+  return PUBLIC_USE.test(f.properties.use ?? '') || (s.publicParcels ?? []).some((x) => x.parcel_id === f.properties.id);
+}
+function assertTradableDemo(s: State, fs: (Feature | undefined)[]) {
+  const hit = fs.find((f) => publicDemo(s, f));
+  if (hit) throw err(403, `Čestica ${hit.properties.broj} je javna imovina. Kupnja i prodaja ovdje nisu dostupne.`);
+}
+const recoveryCode = () => Array.from({ length: 4 }, () => Array.from({ length: 5 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 31)]).join('')).join('-');
+const normCode = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
 function blockedDemo(s: State, a: string, b: string) { return (s.market?.blocks ?? []).some(([x, y]) => (x === a && y === b) || (x === b && y === a)); }
 const grp = (t: string | null) => (t === 'vocnjak' ? 'maslinik' : t);
 const DEMAND_MIN = 3;
@@ -301,7 +315,62 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
   if (P === '/api/me') {
     const u = needMe(s);
     const unread = s.msgs.filter((x) => !x.read_at && x.sender_id !== u.id && s.convs.some((c) => c.id === x.conversation_id && (c.buyer_id === u.id || c.owner_id === u.id))).length;
-    return out({ id: u.id, email: u.email, display_name: u.display_name, role: u.role, unread, notifications: s.notifs.filter((n) => n.user_id === u.id && !n.read_at).length });
+    if (method === 'DELETE') {
+      if (u.password && b.password !== u.password) throw err(400, 'Pogrešna lozinka');
+      s.users = s.users.filter((x) => x.id !== u.id);
+      s.listings = s.listings.filter((x) => x.owner_id !== u.id);
+      s.convs = s.convs.filter((c) => c.buyer_id !== u.id && c.owner_id !== u.id);
+      delete s.favs[u.id];
+      return out({ ok: true });
+    }
+    return out({ id: u.id, email: u.email, display_name: u.display_name, role: u.role, unread, notifications: s.notifs.filter((n) => n.user_id === u.id && !n.read_at).length, has_recovery: !!u.recovery });
+  }
+  // --- račun (faza 3) ---
+  if (P === '/api/auth/recovery/issue') {
+    const u = needMe(s);
+    if (u.password && b.password !== u.password) throw err(400, 'Pogrešna lozinka');
+    const code = recoveryCode();
+    u.recovery = normCode(code);
+    return out({ code });
+  }
+  if (P === '/api/auth/recover') {
+    const u = s.users.find((x) => x.email === String(b.email ?? '').trim().toLowerCase());
+    if (!u || !u.recovery || u.recovery !== normCode(String(b.code ?? ''))) throw err(400, 'Pogrešan e-mail ili kod za oporavak');
+    if (String(b.password ?? '').length < 8) throw err(400, 'Lozinka mora imati barem 8 znakova');
+    u.password = String(b.password); u.recovery = null;
+    return out({ token: u.id, user: { id: u.id, email: u.email, display_name: u.display_name, role: u.role } });
+  }
+  if (P === '/api/auth/password') {
+    const u = needMe(s);
+    if (u.password && b.old !== u.password) throw err(400, 'Pogrešna lozinka');
+    if (String(b.password ?? '').length < 8) throw err(400, 'Lozinka mora imati barem 8 znakova');
+    u.password = String(b.password); u.recovery = null;
+    return out({ token: u.id });
+  }
+  if (P === '/api/favorites/sync') {
+    const u = needMe(s);
+    const { parcels } = await load();
+    s.favs[u.id] = [...new Set([...(s.favs[u.id] ?? []), ...((b.ids ?? []) as number[]).filter((id) => parcels.has(id))])];
+    return out({ ids: s.favs[u.id] });
+  }
+  // demo nema adresni registar (DGU INSPIRE adrese uvozi pravi poslužitelj)
+  if (P === '/api/addresses') return out([]);
+  if (P === '/api/public-assets') return out({ source: null, snapshot: null, operator: (s.publicParcels ?? []).length });
+  if (P === '/api/admin/public-parcels') {
+    needMe(s);
+    const { parcels } = await load();
+    if (method === 'POST') {
+      const f = [...parcels.values()].find((x) => x.properties.ko === Number(b.koId) && x.properties.broj === String(b.broj ?? '').trim());
+      if (!f) throw err(404, 'Čestica nije pronađena');
+      s.publicParcels = [...(s.publicParcels ?? []).filter((x) => x.parcel_id !== f.properties.id), { parcel_id: f.properties.id, note: b.note ?? null, added_at: now() }];
+      return out({ ok: true, parcel_id: f.properties.id });
+    }
+    return out(await Promise.all((s.publicParcels ?? []).map(async (x) => ({ ...x, broj: parcels.get(x.parcel_id)?.properties.broj ?? '', ko_name: await koName(parcels.get(x.parcel_id)?.properties.ko ?? 0) }))));
+  }
+  if ((m = P.match(/^\/api\/admin\/public-parcels\/(\d+)$/))) {
+    needMe(s);
+    s.publicParcels = (s.publicParcels ?? []).filter((x) => x.parcel_id !== Number(m![1]));
+    return out({ ok: true });
   }
 
   // --- čestice ---
@@ -324,6 +393,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     const id = Number(m[1]);
     const f = (await load()).parcels.get(id);
     if (!f) throw err(404, 'Nema čestice');
+    if (method !== 'DELETE') assertTradableDemo(s, [f]);
     const cur = new Set(s.interests[id] ?? []);
     if (method === 'DELETE') cur.delete(u.id); else cur.add(u.id);
     s.interests[id] = [...cur];
@@ -457,6 +527,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       const u = needMe(s);
       const pid = Number(m[1]);
       if (!parcels.get(pid)) throw err(404, 'Čestica nije pronađena');
+      if (method === 'PUT' && b.mode !== 'curious') assertTradableDemo(s, [parcels.get(pid)]);
       if (method === 'DELETE') {
         s.convs.filter((c) => !c.listing_id && c.parcel_id === pid && c.owner_id === u.id && c.private).forEach((c) => { c.ended_at ??= now(); });
         const gone = M.land.find((x) => x.parcel_id === pid && x.user_id === u.id);
@@ -648,6 +719,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     if (!ids.length) throw err(400, 'Odaberi barem jednu česticu');
     if (!b.title || String(b.title).trim().length < 3) throw err(400, 'Naslov je prekratak');
     if (!(Number(b.priceEur) >= 100)) throw err(400, 'Upiši cijenu (najmanje 100 €)');
+    { const { parcels } = await load(); assertTradableDemo(s, ids.map((id) => parcels.get(id))); }
     const taken = parcelTaken(s, ids);
     if (taken) throw err(409, `Čestica ${(await parcelsOf(taken))[0]?.properties.broj ?? ''} već ima aktivan oglas`);
     const l: L = {

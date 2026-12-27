@@ -1,3 +1,4 @@
+import { assertTradable, publicStatus } from '../lib/publicAssets.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { q, one } from '../db.js';
@@ -53,6 +54,7 @@ async function parcelDetails(id: number, userId?: string) {
     ...p,
     open_to_sell: sellers.map((s) => ({ ...s, name: publicName(s.name) })),
     my_land: mine ?? null,
+    public_asset: await publicStatus(id),
     interest_count: interest?.n ?? 0,
     i_am_interested: interest?.mine ?? false,
     buildings: p.buildings ?? [],
@@ -86,6 +88,7 @@ export async function parcelRoutes(app: FastifyInstance) {
   app.put('/api/parcels/:id/interest', { preHandler: requireUser }, async (req) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     if (!(await one('SELECT 1 FROM parcel WHERE id = $1', [id]))) throw notFound('Čestica nije pronađena');
+    await assertTradable([id]);
     await q('INSERT INTO parcel_interest (parcel_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, req.user.id]);
     return parcelDetails(id, req.user.id);
   });

@@ -1,3 +1,4 @@
+import { assertTradable } from '../lib/publicAssets.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
@@ -88,6 +89,7 @@ export async function listingRoutes(app: FastifyInstance) {
     const found = await q('SELECT id FROM parcel WHERE id = ANY($1)', [body.parcelIds]);
     if (found.length !== new Set(body.parcelIds).size) throw badRequest('Neka od odabranih čestica ne postoji');
     // jedan aktivan oglas po čestici: duplikat tehnički ne može postojati
+    await assertTradable(body.parcelIds);
     const taken = await parcelTaken(body.parcelIds);
     if (taken) throw new HttpError(409, `Čestica ${taken} već ima aktivan oglas`);
     const id = await tx(async (c) => {

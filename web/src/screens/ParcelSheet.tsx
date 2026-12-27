@@ -1,7 +1,8 @@
+import { localSaved, toggleLocal } from '../lib/localSaved';
 import { createPortal } from 'react-dom';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { fmtArea, fmtEur, useT } from '../i18n';
+import { fmtArea, fmtDate, fmtEur, useT } from '../i18n';
 import { api, type Listing, type Parcel } from '../lib/api';
 import { landStyle, landTypeFor, LAND_TYPES, type LandType } from '../lib/land';
 import { useSession } from '../lib/session';
@@ -15,14 +16,13 @@ export const titleCase = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 
 export function useFavorite(parcelId: number) {
   const { me } = useSession();
-  const nav = useNavigate();
   const [saved, setSaved] = useState(false);
   useEffect(() => {
-    if (!me) { setSaved(false); return; }
+    if (!me) { setSaved(localSaved().includes(parcelId)); return; }
     api<{ id: number }[]>('/api/favorites').then((f) => setSaved(f.some((x) => x.id === parcelId))).catch(() => {});
   }, [me, parcelId]);
   const toggle = async () => {
-    if (!me) { nav('/profil?next=/'); return; }
+    if (!me) { setSaved(toggleLocal(parcelId)); return; }
     await api(`/api/favorites/${parcelId}`, { method: saved ? 'DELETE' : 'PUT' });
     setSaved(!saved);
   };
@@ -113,7 +113,15 @@ export function ParcelSheet({ parcel: p, onClose, onOpen, onSell, onChange }: {
     <Sheet label={t('parcel.lineOwn', { broj: p.broj, area: fmtArea(p.area_m2) })} onClose={onClose} extra={!p.offline && <FollowButton parcelId={p.id} />}>
       <h1>{sellers.length ? t('land.openTitle') : t('map.notForSale')}</h1>
       <p className="line">{t('parcel.lineOwn', { broj: p.broj, area: fmtArea(p.area_m2) })}<br />{facts}</p>
-      {p.offline ? <p className="hint">{t('parcel.offline')}</p> : (
+      {p.offline ? <p className="hint">{t('parcel.offline')}</p> : p.public_asset && p.public_asset.status !== 'unverified' ? (
+        <>
+          <div className="chat-note public-note"><b><Icon name="shield" size={18} />{t('public.title')}</b>
+            {t(p.public_asset.status === 'public' ? 'public.operator' : p.public_asset.partial ? 'public.recordPartial' : 'public.record')}
+            {p.public_asset.as_of && <small>{t('public.asOf', { date: fmtDate(p.public_asset.as_of) })}</small>}
+          </div>
+          <ParcelTools parcel={p} />
+        </>
+      ) : (
         <>
           {sellers.map((x) => (
             <div key={x.id} className="row between seller">

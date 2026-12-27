@@ -1,7 +1,8 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { HttpError } from './errors.js';
+import { one } from '../db.js';
 
-export interface AuthUser { id: string; role: 'user' | 'admin'; name: string }
+export interface AuthUser { id: string; role: 'user' | 'admin'; name: string; tv?: number }
 
 declare module '@fastify/jwt' {
   interface FastifyJWT { payload: AuthUser; user: AuthUser }
@@ -13,6 +14,9 @@ export async function requireUser(req: FastifyRequest) {
   } catch {
     throw new HttpError(401, 'Prijavi se za nastavak');
   }
+  // promjena lozinke, oporavak ili brisanje računa poništavaju sve ranije prijave
+  const u = await one<{ token_version: number }>('SELECT token_version FROM app_user WHERE id = $1', [req.user.id]);
+  if (!u || u.token_version !== (req.user.tv ?? 0)) throw new HttpError(401, 'Prijavi se ponovno');
 }
 
 export async function requireAdmin(req: FastifyRequest, _reply: FastifyReply) {
