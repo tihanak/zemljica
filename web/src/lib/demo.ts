@@ -650,6 +650,11 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
     const pr = f.properties;
     return out({ terrain: pr.sl == null ? null : { slope_pct: pr.sl, aspect_deg: pr.asp ?? null, elev_min: pr.h?.[0] ?? 0, elev_max: pr.h?.[1] ?? 0 }, source: 'Mapzen Terrain Tiles' });
   }
+  // klima je izračun za isječak, a prognoza i zrak su snimka s datumom izvoza (npm run export:weather -w api)
+  if ((m = P.match(/^\/api\/parcels\/\d+\/(climate|weather)$/))) {
+    const { climate, forecast, air } = await fetch(`${BASE}demo/vrijeme.json`).then((r) => r.json());
+    return out(m[1] === 'climate' ? { climate } : { forecast, air });
+  }
   if ((m = P.match(/^\/api\/parcels\/(\d+)\/nearby$/))) {
     // PROBNI sadržaji (izmišljene točke), da se okolica može isprobati
     const f = (await load()).parcels.get(Number(m[1]));

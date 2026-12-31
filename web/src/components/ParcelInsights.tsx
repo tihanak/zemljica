@@ -31,7 +31,7 @@ export const aspectKey = (deg: number) => DIRS[Math.round(deg / 45) % 8];
 const time = (d: Date | null) => (d ? d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : '–');
 const km = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })} km`);
 
-function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const t = useT();
   return (
     <section className="overlay sheet-panel" role="dialog" aria-modal="true" aria-label={title}>

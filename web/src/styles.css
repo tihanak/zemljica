@@ -583,3 +583,61 @@ button.link { background: none; border: 0; padding: 0; color: var(--ink); text-d
 .plot figcaption b { grid-column: 2; font: 800 26px/1 var(--font-display); }
 .field input[aria-invalid="true"] { border-color: var(--alert); }
 .field .hint b { color: var(--ink); }
+
+/* ---- vrijeme i klima ---- */
+.wx { display: flex; flex-direction: column; gap: 12px; }
+.wx + .wx:not(.hint) { border-top: 2px solid var(--ink); padding-top: 18px; }
+.wx h3 { font: 700 17px/1.2 var(--font-sans); }
+.wx .facts b { display: block; }
+.wx.hint a { text-underline-offset: 3px; }
+.weather-open { margin-top: 16px; }
+.wx-now { display: flex; align-items: center; gap: 14px; }
+.wx-now b { display: block; font: 800 40px/1 var(--font-display); }
+.wx-days { list-style: none; }
+.wx-days li { display: grid; grid-template-columns: 82px 28px 50px 30px 1fr 32px; gap: 4px 6px; align-items: center; padding: 9px 0; border-top: 1px solid var(--hedge); font-variant-numeric: tabular-nums; }
+.wx-days .d { font-weight: 700; white-space: nowrap; }
+.wx-days .mm { font-size: 14px; white-space: nowrap; }
+.wx-days .lo { text-align: right; color: var(--soft); }
+.wx-days .hi { font-weight: 700; }
+.wx-days small { grid-column: 1 / -1; font-size: 14px; }
+.wx .track { position: relative; height: 8px; border-radius: 4px; background: var(--road); }
+.wx .track i { position: absolute; top: 0; bottom: 0; left: 0; min-width: 8px; border-radius: 4px; background: var(--ink); }
+.sky { flex: none; }
+.sky .s { fill: #FFC91F; stroke: #8a6200; stroke-width: 1; }
+.sky .r { fill: none; stroke: #8a6200; stroke-width: 1.8; stroke-linecap: round; }
+.sky .c { fill: #dbe2e6; stroke: var(--soft); stroke-width: 1.2; }
+.sky .w { fill: none; stroke: #2B5FA8; stroke-width: 2; stroke-linecap: round; }
+.sky .dots { stroke-width: 2.6; }
+.aqi { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; }
+.aqi i { height: 12px; border-radius: 2px; background: var(--road); }
+.aqi .on { background: #25985A; }
+.aqi .on[data-level="1"] { background: #7A9B12; }
+.aqi .on[data-level="2"] { background: #C78A00; }
+.aqi .on[data-level="3"] { background: #D4342C; }
+.aqi .on[data-level="4"], .aqi .on[data-level="5"] { background: #8C1F56; }
+.air-years { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.air-row { display: grid; grid-template-columns: 52px 1fr 78px; gap: 10px; align-items: center; }
+.air-row b { justify-content: flex-end; gap: 4px; font-variant-numeric: tabular-nums; }
+.air-row small { font-weight: 400; }
+.air-row .track i { right: auto; border-radius: 0 4px 4px 0; }
+.air-row .track i.over { background: var(--alert); }
+.air-row .track u { position: absolute; left: 50%; top: -5px; bottom: -5px; width: 2px; background: var(--ink); box-shadow: 0 0 0 1px var(--white); }
+.months { display: grid; grid-template-columns: repeat(12, 1fr); }
+.months button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0 0 6px; font-size: 12px; border-radius: 4px; }
+.months button[aria-pressed="true"] { background: var(--road); font-weight: 800; }
+.plot-col { position: relative; width: 100%; height: 150px; margin: 20px 0 18px; }
+.months:not(.temp) .plot-col { margin-bottom: 0; }
+.plot-col i { position: absolute; left: 50%; width: 58%; max-width: 20px; transform: translateX(-50%); font-style: normal; background: var(--ink); border-radius: 4px; }
+.months.sun .plot-col i { background: #E9A400; border-radius: 4px 4px 0 0; }
+.months.rain .plot-col i { background: #2B5FA8; border-radius: 4px 4px 0 0; }
+.plot-col em, .plot-col s { position: absolute; left: 50%; transform: translateX(-50%); font-style: normal; text-decoration: none; line-height: 1; font-variant-numeric: tabular-nums; color: var(--ink); }
+.plot-col em { bottom: calc(100% + 4px); }
+.plot-col s { top: calc(100% + 4px); color: var(--soft); }
+.month-card { gap: 6px; }
+.rose { display: flex; gap: 16px; align-items: center; }
+.rose svg { width: 132px; flex: none; }
+.rose circle { fill: none; stroke: var(--hedge); }
+.rose path { fill: color-mix(in srgb, var(--ink), transparent 60%); }
+.rose path.on { fill: var(--ink); }
+.rose text { font: 700 11px var(--font-sans); fill: var(--soft); text-anchor: middle; }
+@media (max-width: 359px) { .wx-days li { grid-template-columns: 74px 26px 46px 28px 1fr 30px; gap: 4px; } .wx .tabs button { font-size: 14px; } .rose { align-items: flex-start; } .rose svg { width: 104px; } }

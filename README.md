@@ -28,6 +28,7 @@ Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš č
 | Zamjena uz prodaju (cijena ostaje obavezna), filtar „moguća zamjena" (migracija 015) | gotovo |
 | Oznaka „Potpuni podaci": vlasnik vidi što još nedostaje, kupac vidi oznaku; uvjeti su u `web/src/lib/complete.ts` i ne ovise o provjeri vlasništva | gotovo |
 | Kalkulator poreza (kupnja, zamjena, PDV) i kalkulator KIG/KIS, vodiči na hrvatskom i engleskom; tekstovi, izvori i datum provjere u `web/src/content/guides.ts`, stope u `web/src/lib/calc.ts` | gotovo; pravila provjerena 27. 12. 2026. |
+| „Vrijeme i klima” uz svaku česticu i u oglasu: prognoza za 7 dana, kvaliteta zraka i pelud, sunčani i kišni dani, temperatura po mjesecima, mraz, toplina za vinovu lozu, vjetar (vidi „Vrijeme i klima” niže) | gotovo |
 | Besplatan osnovni oglas | gotovo; pretplata ostaje u kodu, uključuje se s `SUBSCRIPTIONS_ENABLED=true` |
 | Spremljene čestice, HR/EN sučelje, rad kao instalirana aplikacija (PWA) | gotovo |
 | Obavijesti e-mailom | samo zapis u log |
@@ -108,6 +109,22 @@ web/   React + MapLibre GL + Vite PWA
 ```
 
 Oglas je javno vidljiv čim administrator potvrdi vlasništvo (pogled `live_listing` u bazi). Ako se uključi `SUBSCRIPTIONS_ENABLED=true`, uz to treba i aktivna pretplata.
+
+## Vrijeme i klima
+
+Svi izvori dopuštaju komercijalnu uporabu uz navođenje izvora (piše na dnu zaslona) i ne traže ključ ni pretplatu.
+
+| Podatak | Izvor | Kako stiže |
+| --- | --- | --- |
+| Klima 1996.–2025. (temperatura, mraz, sunce, kiša, vjetar) | ERA5-Land i ERA5, Copernicus | unaprijed izračunato u `api/data/climate-hr.json`, skripte u `tools/klima/` |
+| Prosjek zraka 2024.–2026. | CAMS Europe, Copernicus | isto |
+| Prognoza za 7 dana | ECMWF IFS, 9 km, CC BY 4.0 | poslužitelj čita `openmeteo.s3.amazonaws.com` i pamti odgovor 1 sat |
+| Zrak i pelud sada | CAMS Europe, 11 km | isto |
+
+- Besplatni API Open-Meteo (`api.open-meteo.com`) **ne** smije se koristiti u komercijalnoj aplikaciji. Zato čitamo njihovo javno AWS spremište, koje je pod CC BY 4.0.
+- Spremište nema jamstvo dostupnosti. Ako stane ili je izračun prestar (prognoza 36 h, zrak 60 h), aplikacija javlja da podataka trenutačno nema, a klima i dalje radi. Drugi izvor može se zadati s `METEO_URL`.
+- Čitač `@openmeteo/file-reader` ima licencu GPL-2.0. Koristi se samo na poslužitelju; ne stavljati ga u `web/`, jer bi se time distribuirao s aplikacijom.
+- Točnost: Varaždin 11,6 °C, 870 mm i 117 kišnih dana, a postaja za 1991.–2020. ima 11,7 °C, 866 mm i 116 dana. Slabije je uz samu obalu (1 do 2 °C prehladno, zato se ondje ne prikazuju vrući dani) i za buru. Osunčanost modela u gorju je previsoka, pa je prostorno ispravljena prema godišnjim satima 20 postaja.
 
 ## Podaci i pravila
 
