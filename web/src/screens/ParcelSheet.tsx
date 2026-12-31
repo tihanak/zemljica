@@ -18,6 +18,7 @@ import { AerialCompare } from '../components/AerialCompare';
 import { ComparablePrices } from '../components/ComparablePrices';
 import { Neighbours } from '../components/Neighbours';
 import { ContactSeller, LandPanel } from '../components/LandPanel';
+import { Weather } from '../components/Weather';
 import { PlanMap, SimilarShapes, Surroundings, TerrainSun, ThreeD, FieldMeasure } from '../components/ParcelInsights';
 
 export const titleCase = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
@@ -74,7 +75,7 @@ function FollowButton({ parcelId }: { parcelId: number }) {
   return <button className={'ib' + (saved ? ' on' : '')} aria-label={label} title={label} aria-pressed={saved} onClick={toggle}><Icon name="bookmark" /></button>;
 }
 
-type Tool = 'aerial' | 'time' | 'neighbours' | 'terrain' | 'nearby' | 'plan' | 'similar' | 'threeD' | 'field';
+type Tool = 'weather' | 'aerial' | 'time' | 'neighbours' | 'terrain' | 'nearby' | 'plan' | 'similar' | 'threeD' | 'field';
 /** Alati čestice (prema Ivanovoj Zemljici): plan i snimka, kroz vrijeme, odabir susjednih. */
 function ParcelTools({ parcel: p, onOpen }: { parcel: Parcel; onOpen?: (id: number) => void }) {
   const t = useT();
@@ -86,6 +87,7 @@ function ParcelTools({ parcel: p, onOpen }: { parcel: Parcel; onOpen?: (id: numb
   return (
     <>
       <div className="chips" role="group" aria-label={t('tools.title')}>
+        <button onClick={() => setTool('weather')}><Icon name="weather" size={18} />{t('weather.title')}</button>
         <button onClick={() => setTool('aerial')}><Icon name="aerial" size={18} />{t('tools.aerial')}</button>
         <button onClick={() => setTool('time')}><Icon name="time" size={18} />{t('tools.time')}</button>
         <button onClick={() => setTool('neighbours')}><Icon name="neighbours" size={18} />{t('tools.neighbours')}</button>
@@ -97,6 +99,7 @@ function ParcelTools({ parcel: p, onOpen }: { parcel: Parcel; onOpen?: (id: numb
         <button onClick={() => setTool('field')}><Icon name="radius" size={18} />{t('tools.field')}</button>
         <button onClick={() => setTool('threeD')}><Icon name="layers" size={18} />{t('tools.threeD')}</button>
       </div>
+      {tool === 'weather' && createPortal(<Weather parcel={p} onClose={() => setTool(null)} />, document.body)}
       {(tool === 'aerial' || tool === 'time') && createPortal(<AerialCompare geometry={geometry as any} title={title} mode={tool} onClose={() => setTool(null)} />, document.body)}
       {tool === 'neighbours' && createPortal(<Neighbours parcel={p} onClose={() => setTool(null)} />, document.body)}
       {tool === 'terrain' && createPortal(<TerrainSun parcel={p} onClose={() => setTool(null)} />, document.body)}

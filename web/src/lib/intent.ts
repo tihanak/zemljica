@@ -27,8 +27,15 @@ export interface Intent {
   listedOnly?: boolean;
   /** vlasnik uz prodaju prihvaća i zamjenu */
   exchange?: boolean;
-  sort?: 'best' | 'small' | 'large' | 'near' | 'cheap';
+  /** klima u prosječnoj godini: sati sunca, dani s mrazom, kišni dani, dani s 30 °C i više */
+  minSunHours?: number;
+  maxFrostDays?: number;
+  maxRainDays?: number;
+  maxHotDays?: number;
+  sort?: 'best' | 'small' | 'large' | 'near' | 'cheap' | 'sunny';
 }
+/** Klima se u blizini malo mijenja, pa se bez zadanog mjesta traži u cijeloj Hrvatskoj (među oglasima). */
+export const byClimate = (i: Intent) => i.minSunHours != null || i.maxFrostDays != null || i.maxRainDays != null || i.maxHotDays != null || i.sort === 'sunny';
 
 export const fold = (s: string) =>
   s.toLowerCase().replace(/đ/g, 'd').replace(/²/g, '2').replace(/[–—−]/g, '-').normalize('NFD').replace(/\p{M}/gu, '');
@@ -141,6 +148,14 @@ export function parseIntent(raw: string, places: Place[]): Intent {
   else if (/\bnajmanj\w*|\bsmallest/.test(t)) out.sort = 'small';
   else if (/\bnajjeftinij\w*|\bcheapest/.test(t)) out.sort = 'cheap';
   else if (/\bnajbliz\w*|\bclosest|\bnearest/.test(t)) out.sort = 'near';
+
+  // klima: riječi se pretvaraju u pragove koji se vide u oznakama i mogu se promijeniti u filtrima
+  if (/\b(najvise sunca|najsuncanij\w*|sunniest|most sun)\b/.test(t)) out.sort = 'sunny';
+  else if (/\b(puno|mnogo|dosta) sunca\b|\bsuncan\w*\b(?! (stran|padin|teras|dvoris))|\bsunny\b(?! (side|slope))|\blots of sun\w*/.test(t)) out.minSunHours = 2500;
+  if (/\b(bez|nema) mraza\b|\bno frost\b|\bfrost[- ]free\b/.test(t)) out.maxFrostDays = 5;
+  else if (/\b(malo|manje|rijet\w*) mraz\w*|\b(little|low|few) frost/.test(t)) out.maxFrostDays = 20;
+  if (/\b(malo|manje) kise\b|\bsuh\w* klim\w*|\blittle rain\b|\bdry climate\b/.test(t)) out.maxRainDays = 110;
+  if (/\b(bez|malo|manje) (velik\w* )?vrucin\w*|\bsvjez\w* (klim|ljet)\w*|\bcool summers?\b|\bnot too hot\b/.test(t)) out.maxHotDays = 10;
 
   // mjesto, udaljenost i vrijeme vožnje
   const found = findPlace(t, places);

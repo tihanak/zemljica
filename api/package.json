@@ -12,6 +12,7 @@
     "import": "tsx src/import/cli.ts",
     "seed": "tsx src/seed.ts",
     "export:demo": "tsx src/tools/export-demo.ts",
+    "export:weather": "tsx src/tools/export-weather.ts",
     "import:public-assets": "tsx src/import/public-assets.ts",
     "import:addresses": "tsx src/import/addresses.ts",
     "import:osm": "tsx src/import/osm.ts",

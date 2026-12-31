@@ -14,6 +14,7 @@ import { badRequest, notFound } from '../lib/errors.js';
 import { Deal, LandType } from '../lib/land.js';
 import { driveTimes, minutesFor, osmAvailable } from '../lib/roads.js';
 import { maskOf, similarity, variants } from '../lib/shape.js';
+import { climateAt, fitsClimate, wantsClimate } from '../lib/weather.js';
 import { TERRAIN_SOURCE, terrainOf } from '../lib/terrain.js';
 
 export const POI_KINDS = ['school', 'kindergarten', 'shop', 'pharmacy', 'hospital', 'junction'] as const;
@@ -102,12 +103,21 @@ const Find = z.object({
   /** nacrtan oblik (Ivanov "Pronađi sličan oblik"): vrhovi u bilo kojim jedinicama, y prema dolje ili gore */
   shape: z.array(z.tuple([z.number(), z.number()])).min(3).max(40).optional(),
   shapeThreshold: z.number().min(0.3).max(0.98).default(0.7),
-  sort: z.enum(['best', 'small', 'large', 'near', 'cheap']).default('best'),
+  sort: z.enum(['best', 'small', 'large', 'near', 'cheap', 'sunny']).default('best'),
+  /** klima (weather.ts): sati sunca, dani s mrazom, kišni dani i dani s 30 °C i više u prosječnoj godini */
+  minSunHours: z.number().min(0).max(4000).optional(),
+  maxFrostDays: z.number().min(0).max(366).optional(),
+  maxRainDays: z.number().min(0).max(366).optional(),
+  maxHotDays: z.number().min(0).max(366).optional(),
+  /** cijela Hrvatska; samo među objavljenim oglasima */
+  everywhere: z.boolean().optional(),
   limit: z.number().int().min(1).max(50).default(20),
   offset: z.number().int().min(0).max(2000).default(0),
 });
 export type FindQuery = z.infer<typeof Find>;
 const CANDIDATES = 3000;
+/** Klima se računa nakon upita, pa se za nju uzima više kandidata da udaljenije čestice ne ispadnu prije provjere. */
+const CLIMATE_CANDIDATES = 15_000;
 const DOF_EDITIONS = ['2011', '2014-2016', '2017_2018', '2019_2020', '2021_2022', '2023_2024', '2025_2026'] as const;
 /** DGU koristi tri različita naziva sloja kroz godine (kao kod Ivana). */
 const DOF_LAYER = (e: string) => (e === '2011' ? 'OrthoImagery' : e === '2014-2016' ? 'OI.OrthoImagery' : 'OI.OrthoimageCoverage');
@@ -238,7 +248,8 @@ export async function find(f: FindQuery, similar?: { similarTo: number; radiusM:
     where.push(`p.id <> ${P(similar.similarTo)}`);
   }
   const near = f.near ?? (f.drive ? { lng: f.drive.lng, lat: f.drive.lat, radiusM: f.drive.minutes * 1750 } : undefined);
-  if (!near && !f.koIds?.length && !f.bbox && !f.area) throw badRequest('Odaberi mjesto, katastarsku općinu ili dio karte');
+  if (f.everywhere) where.push('p.id IN (SELECT lp.parcel_id FROM listing_parcel lp JOIN live_listing ll ON ll.id = lp.listing_id)', 'l.id IS NOT NULL');
+  else if (!near && !f.koIds?.length && !f.bbox && !f.area) throw badRequest('Odaberi mjesto, katastarsku općinu ili dio karte');
   if (near) {
     const pt = `ST_SetSRID(ST_MakePoint(${P(near.lng)}, ${P(near.lat)}), 4326)`;
     const r = P(near.radiusM);
@@ -291,12 +302,13 @@ export async function find(f: FindQuery, similar?: { similarTo: number; radiusM:
   const needDims = f.minWidth != null || f.minLength != null || f.axis != null;
   // dimenzije se računaju za sve kandidate samo kad se po njima filtrira; inače samo za prikazane
   const dimsJoin = needDims ? `CROSS JOIN LATERAL ${DIMS_SQL('p.geom')} d` : 'CROSS JOIN LATERAL (SELECT NULL::float8 AS w, NULL::float8 AS l, NULL::text AS axis) d';
-  const order = { best: `(l.id IS NULL), ${distance} NULLS LAST, p.area_m2 DESC`, small: 'p.area_m2', large: 'p.area_m2 DESC', near: `${distance} NULLS LAST`, cheap: 'l.price_eur NULLS LAST, p.area_m2 DESC' }[f.sort];
+  const order = { best: `(l.id IS NULL), ${distance} NULLS LAST, p.area_m2 DESC`, small: 'p.area_m2', large: 'p.area_m2 DESC', near: `${distance} NULLS LAST`, cheap: 'l.price_eur NULLS LAST, p.area_m2 DESC', sunny: '(l.id IS NULL), p.area_m2 DESC' }[f.sort];
+  const byClimate = wantsClimate(f) || f.sort === 'sunny', most = byClimate ? CLIMATE_CANDIDATES : CANDIDATES;
   const rows = await q<any>(
     `SELECT p.id, p.broj, p.area_m2, k.name AS ko_name, p.land_use->0->>'name' AS use,
             coalesce(l.land_type, land_type_for(CASE WHEN b.has THEN 'kuca' ELSE 'zemljiste' END, p.land_use->0->>'name')) AS land_type, b.has AS built,
             ST_X(ST_PointOnSurface(p.geom)) AS lng, ST_Y(ST_PointOnSurface(p.geom)) AS lat,
-            t.slope_pct, t.aspect_deg, round(${distance})::int AS distance_m, round(d.w::numeric, 1)::float8 AS width_m, round(d.l::numeric, 1)::float8 AS length_m, d.axis,
+            t.slope_pct, t.aspect_deg, (t.elev_min + t.elev_max) / 2.0 AS elevation, round(${distance})::int AS distance_m, round(d.w::numeric, 1)::float8 AS width_m, round(d.l::numeric, 1)::float8 AS length_m, d.axis,
             CASE WHEN l.id IS NULL THEN NULL ELSE json_build_object('id', l.id, 'title', l.title, 'deal', l.deal, 'price_eur', l.price_eur, 'property', l.property, 'more', l.n - 1) END AS listing
      FROM parcel p
      JOIN cadastral_municipality k ON k.id = p.ko_id
@@ -307,9 +319,14 @@ export async function find(f: FindQuery, similar?: { similarTo: number; radiusM:
      CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM building bd WHERE bd.geom && p.geom AND ST_Intersects(ST_PointOnSurface(bd.geom), p.geom)) AS has) b
      WHERE ${where.join(' AND ')}
      ORDER BY ${order}
-     LIMIT ${CANDIDATES + 1}`, params);
-  const capped = rows.length > CANDIDATES;
-  let items = rows.slice(0, CANDIDATES);
+     LIMIT ${most + 1}`, params);
+  const capped = rows.length > most;
+  let items = rows.slice(0, most);
+  if (byClimate) {
+    for (const r of items) r.climate = climateAt(r.lat, r.lng, r.elevation == null ? null : Math.max(0, Number(r.elevation)))?.year ?? null;
+    items = items.filter((r) => r.climate && fitsClimate(r.climate, f));
+    if (f.sort === 'sunny') items.sort((a, b) => b.climate.sun_hours - a.climate.sun_hours);
+  }
 
   if (f.drive) {
     const times = await driveTimes(f.drive.lng, f.drive.lat);
@@ -332,5 +349,6 @@ export async function find(f: FindQuery, similar?: { similarTo: number; radiusM:
     const dims = await dimsOf(page.map((r) => r.id));
     for (const r of page) { const d = dims.get(Number(r.id)); if (d) Object.assign(r, { width_m: Math.round(d.w * 10) / 10, length_m: Math.round(d.l * 10) / 10, axis: d.axis }); }
   }
+  for (const r of page) { delete r.elevation; if (r.climate) r.climate = { sun_hours: r.climate.sun_hours, frost_days: r.climate.frost_days, rain_days: r.climate.rain_days, hot_days: r.climate.hot_days }; }
   return { total: items.length, capped, items: page };
 }

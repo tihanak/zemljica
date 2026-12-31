@@ -8,7 +8,7 @@ import { DealToggle } from '../components/DealFields';
 import type { Deal } from '../lib/deal';
 import { Icon } from '../components/Icon';
 import { FoundList, type FoundParcel } from '../components/ParcelInsights';
-import { isEmpty, parseIntent, type Intent, type Place } from '../lib/intent';
+import { byClimate, isEmpty, parseIntent, type Intent, type Place } from '../lib/intent';
 
 type Found = { items: FoundParcel[]; total: number; capped: boolean };
 /** Odabrana čestica, i oglas kad ih je na čestici više. */
@@ -94,9 +94,9 @@ function AddressFinder({ near, onPick }: { near?: [number, number]; onPick: (h: 
 export function intentQuery(i: Intent, near?: [number, number]) {
   const where = i.place
     ? (i.driveMinutes ? { drive: { lng: i.place.lng, lat: i.place.lat, minutes: i.driveMinutes } } : { near: { lng: i.place.lng, lat: i.place.lat, radiusM: (i.radiusKm ?? 5) * 1000 } })
-    : near ? { near: { lng: near[0], lat: near[1], radiusM: 10_000 } } : {};
+    : byClimate(i) ? { everywhere: true } : near ? { near: { lng: near[0], lat: near[1], radiusM: 10_000 } } : {};
   return { ...where, deal: i.deal, minArea: i.minArea, maxArea: i.maxArea, maxPrice: i.maxPrice, landTypes: i.landTypes, built: i.built, maxSlope: i.maxSlope,
-    minRooms: i.minRooms, minLiving: i.minLiving, maxLiving: i.maxLiving, aspect: i.aspect, amenities: i.amenities, listedOnly: i.listedOnly, exchange: i.exchange, sort: i.sort ?? 'best', limit: 30 };
+    minRooms: i.minRooms, minLiving: i.minLiving, maxLiving: i.maxLiving, aspect: i.aspect, minSunHours: i.minSunHours, maxFrostDays: i.maxFrostDays, maxRainDays: i.maxRainDays, maxHotDays: i.maxHotDays, amenities: i.amenities, listedOnly: i.listedOnly, exchange: i.exchange, sort: i.sort ?? 'best', limit: 30 };
 }
 
 /** Uključeni filtar: oznaka s × koja ga poništava. Vrsta zemlje i nekretnine nosi svoju boju, ostalo plavu iz zaglavlja. */
@@ -138,6 +138,10 @@ function useIntentChips() {
         const rest = { ...i.amenities }; delete rest[k as keyof typeof rest];
         return [k, t('smart.amenity', { what: t(`poi.${k}` as MessageKey), km: v }), Object.keys(rest).length ? { ...i, amenities: rest } : cut('amenities')];
       }),
+      ['sun', i.minSunHours != null && t('climate.minSun', { n: n(i.minSunHours) }), cut('minSunHours')],
+      ['frost', i.maxFrostDays != null && t('climate.maxFrost', { n: i.maxFrostDays }), cut('maxFrostDays')],
+      ['rain', i.maxRainDays != null && t('climate.maxRain', { n: i.maxRainDays }), cut('maxRainDays')],
+      ['hot', i.maxHotDays != null && t('climate.maxHot', { n: i.maxHotDays }), cut('maxHotDays')],
       ['listed', i.listedOnly && t('smart.listed'), cut('listedOnly')],
       ['exchange', i.exchange && t('exchange.filter'), cut('exchange')],
       ['sort', i.sort && i.sort !== 'best' && t(`smart.sort.${i.sort}` as MessageKey), cut('sort')],
@@ -180,7 +184,8 @@ function SmartFinder({ kos, near, deal, onDeal, onPick }: { deal: Deal; onDeal: 
       <button className="btn" disabled={busy || text.trim().length < 3}>{busy ? t('common.loading') : t('smart.go')}</button>
       {intent && isEmpty(intent) && <span className="hint">{t('smart.notUnderstood')}</span>}
       <ActiveFilters items={chips.map((c) => ({ key: c.key, label: c.label, next: () => drop(c.without) }))} onClear={clear} />
-      {chips.length > 0 && !intent?.place && <span className="hint">{t('smart.aroundMap')}</span>}
+      {chips.length > 0 && !intent?.place && <span className="hint">{t(byClimate(intent!) ? 'climate.everywhere' : 'smart.aroundMap')}</span>}
+      {DEMO && intent && byClimate(intent) && <p className="demo-note"><b>{t('demo.sample')}</b> {t('climate.demo')}</p>}
       {DEMO && <p className="demo-note"><b>{t('demo.sample')}</b> {t('demo.sample.osm')}</p>}
       {error && <div className="error">{error}</div>}
       {res && <span className="hint">{res.total === 0 ? t('smart.none') : t(res.capped ? 'smart.countMany' : 'smart.count', { n: res.total })}</span>}
@@ -272,7 +277,10 @@ function ShapeSketch({ near, onPick }: { near?: [number, number]; onPick: Pick }
   );
 }
 
-type Scope = 'near' | 'view' | 'ko' | 'area';
+type Scope = 'near' | 'view' | 'ko' | 'area' | 'all';
+/** Pragovi za klimu; vrijednost je broj u prosječnoj godini. */
+const CLIMATE = [['minSun', 'climate.minSun', 'climate.sun', [2100, 2300, 2500, 2700, 2900]], ['maxFrost', 'climate.maxFrost', 'climate.frost', [5, 20, 40, 60, 80]],
+  ['maxRain', 'climate.maxRain', 'climate.rain', [100, 110, 120, 130]], ['maxHot', 'climate.maxHot', 'climate.hot', [5, 10, 20, 30]]] as const;
 const AMENITIES = ['school', 'kindergarten', 'shop', 'pharmacy', 'hospital'] as const;
 const num = (v: string) => { const n = Number(v.replace(/\s/g, '').replace(',', '.')); return v.trim() && Number.isFinite(n) ? n : undefined; };
 
@@ -321,12 +329,14 @@ function FilterFinder({ kos, near, view, area, deal, onDeal, onPick, onShow, onD
       built: f.built || undefined, aspect: f.aspect || undefined, axis: f.axis || undefined, listedOnly: q.listed || undefined, exchange: (q.swap && q.deal === 'prodaja') || undefined, includePublic: q.pub || undefined,
       amenities: Object.keys(amenities).length ? amenities : undefined, sort: f.sort, limit: 50,
     };
+    for (const [k] of CLIMATE) if (f[k]) body[{ minSun: 'minSunHours', maxFrost: 'maxFrostDays', maxRain: 'maxRainDays', maxHot: 'maxHotDays' }[k]] = Number(f[k]);
     const drive = num(f.drive ?? '');
+    if (q.scope === 'all') body.everywhere = true;
     if (q.scope === 'near' && near) body.near = { lng: near[0], lat: near[1], radiusM: (num(f.radius) ?? 5) * 1000 };
     if (q.scope === 'view' && view) body.bbox = view;
     if (q.scope === 'ko') body.koIds = [ko];
     if (q.scope === 'area' && area) body.area = area;
-    if (drive != null && near) body.drive = { lng: near[0], lat: near[1], minutes: drive };
+    if (drive != null && near && q.scope !== 'all') body.drive = { lng: near[0], lat: near[1], minutes: drive };
     if (body.maxPricePerM2 != null) body.listedOnly = true;
     setBusy(true);
     try { const r = await api<Found>('/api/parcels/find', { body }); if (me === run.current) setRes(r); }
@@ -351,6 +361,7 @@ function FilterFinder({ kos, near, view, area, deal, onDeal, onPick, onShow, onD
     ...(f.axis ? [{ key: 'axis', label: `${t('filters.axis')}: ${t(`filters.axis.${f.axis}` as MessageKey)}`, next: off('axis') }] : []),
     ...(f.built ? [{ key: 'built', label: t(f.built === 'empty' ? 'smart.empty' : 'smart.built'), next: off('built') }] : []),
     ...(f.aspect ? [{ key: 'aspect', label: t('smart.aspect', { dir: t(`dir.${f.aspect}` as MessageKey) }), next: off('aspect') }] : []),
+    ...CLIMATE.filter(([k]) => f[k]).map(([k, label]) => ({ key: k as string, label: t(label, { n: Number(f[k]).toLocaleString(locale()) }), next: off(k) })),
     ...AMENITIES.filter((k) => num(f[`am_${k}`] ?? '') != null).map((k) => ({ key: k as string, label: t('smart.amenity', { what: t(`poi.${k}`), km: f[`am_${k}`] }), next: off(`am_${k}`) })),
     ...(listed ? [{ key: 'listed', label: t('smart.listed'), next: () => drop({ listed: false }) }] : []),
     ...(swap && !rent ? [{ key: 'swap', label: t('exchange.filter'), next: () => drop({ swap: false }) }] : []),
@@ -380,12 +391,13 @@ function FilterFinder({ kos, near, view, area, deal, onDeal, onPick, onShow, onD
       <fieldset>
         <legend>{t('filters.where')}</legend>
         <div className="seg" role="radiogroup">
-          {(['near', 'view', 'ko', 'area'] as Scope[]).map((s) => (
+          {(['near', 'view', 'ko', 'area', 'all'] as Scope[]).map((s) => (
             <button key={s} type="button" role="radio" aria-checked={scope === s} onClick={() => (s === 'area' && !area ? onDraw() : setScope(s))}>{t(`filters.scope.${s}` as any)}</button>
           ))}
         </div>
         {scope === 'near' && <label className="label">{t('filters.radius')}<select value={f.radius} onChange={set('radius')}>{[1, 3, 5, 10, 25, 50].map((r) => <option key={r} value={r}>{r} km</option>)}</select></label>}
         {scope === 'ko' && <label className="label">{t('search.ko')}<select value={ko} onChange={(e) => setKo(Number(e.target.value))}>{kos.map((k) => <option key={k.id} value={k.id}>{k.name.charAt(0) + k.name.slice(1).toLowerCase()}</option>)}</select></label>}
+        {scope === 'all' && <span className="hint">{t('filters.allNote')}</span>}
         {scope === 'area' && area && <span className="hint">{t('filters.areaSet', { n: area.length })} <button type="button" className="link" onClick={onDraw}>{t('filters.redraw')}</button></span>}
       </fieldset>
       <fieldset>
@@ -421,6 +433,14 @@ function FilterFinder({ kos, near, view, area, deal, onDeal, onPick, onShow, onD
         </div>
       </fieldset>
       <fieldset>
+        <legend>{t('filters.climate')}</legend>
+        <div className="grid2">
+          {CLIMATE.map(([k, , label, steps]) => <label key={k} className="label">{t(label)}<select value={f[k] ?? ''} onChange={set(k)}><option value="">{t('filters.any')}</option>{steps.map((v) => <option key={v} value={v}>{t(k === 'minSun' ? 'climate.atLeast' : 'climate.atMost', { n: v.toLocaleString(locale()) })}</option>)}</select></label>)}
+        </div>
+        <span className="hint">{t('climate.note')}{scope !== 'all' && ` ${t('climate.tryAll')}`}</span>
+        {DEMO && <p className="demo-note"><b>{t('demo.sample')}</b> {t('climate.demo')}</p>}
+      </fieldset>
+      <fieldset>
         <legend>{t('filters.travel')}</legend>
         {field('drive', t('filters.drive'))}
         <div className="grid2">{AMENITIES.map((k) => field(`am_${k}`, t('filters.amenity', { what: t(`poi.${k}` as any) })))}</div>
@@ -435,7 +455,7 @@ function FilterFinder({ kos, near, view, area, deal, onDeal, onPick, onShow, onD
         <label className="check"><input type="checkbox" checked={pub} onChange={(e) => setPub(e.target.checked)} /> {t('filters.public')}</label>
         <span className="hint">{t('filters.publicNote')}</span>
       </fieldset>
-      <label className="label">{t('filters.sort')}<select value={f.sort} onChange={set('sort')}>{['best', 'near', 'small', 'large', 'cheap'].map((k) => <option key={k} value={k}>{k === 'best' ? t('filters.sortBest') : t(`smart.sort.${k}` as any)}</option>)}</select></label>
+      <label className="label">{t('filters.sort')}<select value={f.sort} onChange={set('sort')}>{['best', 'near', 'small', 'large', 'cheap', 'sunny'].map((k) => <option key={k} value={k}>{k === 'best' ? t('filters.sortBest') : t(`smart.sort.${k}` as any)}</option>)}</select></label>
       <div className="row pair">
         <button type="button" className="btn alt" onClick={reset}>{t('filters.clearAll')}</button>
         <button className="btn" disabled={busy}>{busy ? t('common.loading') : t('filters.go')}</button>

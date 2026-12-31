@@ -14,6 +14,7 @@ import { Icon } from '../components/Icon';
 import { LandOutline, LandShape } from '../components/LandShape';
 import { ParcelShape } from '../components/ParcelShape';
 import { DayStrip, StoryTimeline } from '../components/Story';
+import { WeatherSummary } from '../components/Weather';
 import { Walk } from '../components/Walk';
 import { ComparablePrices } from '../components/ComparablePrices';
 import { PropertyFacts } from '../components/PropertyFields';
@@ -102,6 +103,7 @@ function Ad({ parcel: p, onClose, onStep }: { parcel: Parcel; onClose: () => voi
               {isEnglish() && <p className="hint">{t('parcel.ownWords')}</p>}
             </section>
           )}
+          <WeatherSummary parcel={p} />
           <StoryTimeline story={l.story} ownerFirst={first} />
           <DayStrip day={l.day} ownerFirst={first} />
           {l.notes.length > 0 && (

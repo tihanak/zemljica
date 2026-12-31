@@ -23,6 +23,7 @@ export interface PlanLayer { county: string; id: string; title: string; wms: str
 export interface FoundParcel {
   id: number; broj: string; area_m2: number; ko_name: string; use: string | null; land_type: string; lng: number; lat: number;
   slope_pct: number | null; aspect_deg: number | null; distance_m: number | null; minutes?: number | null; score?: number;
+  climate?: { sun_hours: number; frost_days: number; rain_days: number; hot_days: number | null };
   listing: { id: string; title: string; deal: Deal; price_eur: number; property?: Property; more?: number } | null;
 }
 
@@ -31,7 +32,7 @@ export const aspectKey = (deg: number) => DIRS[Math.round(deg / 45) % 8];
 const time = (d: Date | null) => (d ? d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : '–');
 const km = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })} km`);
 
-function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const t = useT();
   return (
     <section className="overlay sheet-panel" role="dialog" aria-modal="true" aria-label={title}>
@@ -172,7 +173,8 @@ export function FoundList({ items, onOpen }: { items: FoundParcel[]; onOpen: (id
           <span className="grow"><b>{x.listing ? x.listing.title : t('parcel.no', { broj: x.broj })}</b>
             <small>{[propertyLine(x.listing?.property, t) || fmtArea(x.area_m2), (REALTY_TYPES as string[]).includes(x.land_type) && x.listing ? t(`land.${x.land_type}` as MessageKey) : x.use && landUseName(x.use), t('parcel.ko', { ko: x.ko_name.charAt(0) + x.ko_name.slice(1).toLowerCase() }),
               x.slope_pct != null && t('terrain.slopeShort', { n: x.slope_pct.toLocaleString(locale()) }), x.minutes != null && t('find.minutes', { n: x.minutes }),
-              x.distance_m != null && km(x.distance_m), !!x.listing?.more && t('units.more', { n: x.listing.more })].filter(Boolean).join(' · ')}</small></span>
+              x.distance_m != null && km(x.distance_m), !!x.listing?.more && t('units.more', { n: x.listing.more })].filter(Boolean).join(' · ')}</small>
+            {x.climate && <small>{t('climate.line', { sun: x.climate.sun_hours.toLocaleString(locale()), frost: x.climate.frost_days, rain: x.climate.rain_days })}</small>}</span>
           {x.score != null ? <b>{x.score} %</b> : x.listing ? <b className="found-price">{priceOf(x.listing.price_eur, { deal: x.listing.deal, land_type: x.land_type }, t)}</b> : null}
         </button>
       ))}

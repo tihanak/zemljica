@@ -9,3 +9,8 @@ api/.cache/
 web/dist-demo/
 web/public/demo/
 web/public/reader/
+tools/klima/v/
+tools/klima/package/
+tools/klima/*.npz
+tools/klima/*.tgz
+__pycache__/

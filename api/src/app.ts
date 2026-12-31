@@ -23,6 +23,7 @@ import { accountRoutes } from './routes/account.js';
 import { insightRoutes } from './routes/insight.js';
 import { leadRoutes } from './routes/leads.js';
 import { sloveniaRoutes } from './routes/slovenia.js';
+import { weatherRoutes } from './routes/weather.js';
 
 export async function buildApp(opts: { logger?: boolean } = {}) {
   const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 1_000_000, trustProxy: (_addr, hop) => hop < config.trustProxy });
@@ -54,6 +55,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(insightRoutes);
   await app.register(leadRoutes);
   await app.register(sloveniaRoutes);
+  await app.register(weatherRoutes);
 
   // U produkciji API poslužuje i izgrađenu PWA (web/dist).
   const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
