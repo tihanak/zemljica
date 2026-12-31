@@ -1,12 +1,12 @@
-/** Vrijeme i klima: izračun iz datoteke klime, dani prognoze, indeks zraka i ponašanje kad izvor ne radi. */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+/** Klima: izračun iz datoteke, more, požar, poplava i pretraga po klimi. */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { migrate } from '../src/migrate.js';
 import { pool, q } from '../src/db.js';
 import { floodAt } from '../src/lib/flood.js';
 import { byClimate, parseIntent } from '../../web/src/lib/intent.js';
-import { airIndex, climateAt, coverAt, daysOf, fireLevel, fitsClimate, seaAt, gaussCell, localHour, skyOf, type HourRow } from '../src/lib/weather.js';
+import { climateAt, coverAt, fireLevel, fitsClimate, seaAt } from '../src/lib/weather.js';
 
 const KO = 999989, ID = 9999890001, COAST = 9999890002;
 
@@ -74,33 +74,6 @@ describe('pretraga po klimi', () => {
   });
 });
 
-describe('prognoza', () => {
-  const row = (h: number, x: Partial<HourRow> = {}): HourRow => ({ h, t: 5, mm: 0, snow: 0, cloud: 10, u: 0, v: -5, gust: 10, ...x });
-  const start = Date.UTC(2026, 11, 30, 23) / 3600000; // ponoć 31. 12. u Zagrebu
-  it('dan počinje u ponoć po hrvatskom vremenu, zimi i ljeti', () => {
-    expect(localHour(start)).toEqual({ date: '2026-12-31', hour: 0 });
-    expect(localHour(Date.UTC(2027, 6, 1, 22) / 3600000)).toEqual({ date: '2027-07-02', hour: 0 });
-  });
-  it('zbraja sate u dane i izostavlja nepotpun dan', () => {
-    const rows = Array.from({ length: 30 }, (_, i) => row(start + i, { t: i % 24, mm: i < 4 ? 1 : 0 }));
-    const d = daysOf(rows);
-    expect(d).toHaveLength(1);
-    expect(d[0]).toMatchObject({ date: '2026-12-31', min: 0, max: 23, rain_mm: 4, sky: 'rain', wind_kmh: 18, gust_kmh: 36, wind_from: 0 });
-  });
-  it('oznaka neba', () => {
-    expect([skyOf(10, 0, 0), skyOf(50, 0.4, 0), skyOf(90, 0, 0), skyOf(90, 5, 1), skyOf(90, 5, 4)]).toEqual(['sun', 'partly', 'cloud', 'rain', 'snow']);
-  });
-  it('ćelija mreže O1280 za Varaždin', () => expect(gaussCell(46.3, 16.33)).toBe(782574));
-});
-
-it('indeks zraka uzima najlošiji sastojak', () => {
-  const ok = { pm2_5: 5, pm10: 10, no2: 8, o3: 50, so2: 2 };
-  expect(airIndex(ok).level).toBe(0);
-  expect(airIndex({ ...ok, pm2_5: 5.4 }).level).toBe(0);
-  expect(airIndex({ ...ok, pm2_5: 60, no2: 30 })).toEqual({ level: 3, worst: 'pm2_5' });
-  expect(airIndex({ ...ok, o3: 200 })).toEqual({ level: 5, worst: 'o3' });
-});
-
 describe('API', () => {
   let app: FastifyInstance;
   beforeAll(async () => {
@@ -114,21 +87,16 @@ describe('API', () => {
       const l = await q<{ id: string }>(`INSERT INTO listing (owner_id, kind, title, price_eur, status, verified_at, confirmed_at) VALUES ($1, 'zemljiste', 'POKUS KLIMA', 1000, 'approved', now(), now()) RETURNING id`, [u[0].id]);
       await q('INSERT INTO listing_parcel (listing_id, parcel_id) VALUES ($1, $2)', [l[0].id, id]);
     }
-    vi.stubGlobal('fetch', async () => { throw new Error('nema mreže'); });
   });
   afterAll(async () => {
-    vi.unstubAllGlobals();
     await q(`DELETE FROM listing WHERE title = 'POKUS KLIMA'`); await q(`DELETE FROM app_user WHERE email = 'klima@pokus.hr'`);
     await q('DELETE FROM cadastral_municipality WHERE id = $1', [KO]);
     await app.close(); await pool.end();
   });
-  it('klima radi i bez mreže, a prognoza i zrak javljaju da ih nema', async () => {
-    const climate = await app.inject(`/api/parcels/${ID}/climate`);
-    expect(climate.statusCode).toBe(200);
-    expect(climate.json().climate.year.sunny).toBeGreaterThan(100);
-    const weather = await app.inject(`/api/parcels/${ID}/weather`);
-    expect(weather.statusCode).toBe(200);
-    expect(weather.json()).toEqual({ forecast: null, air: null, sea: null });
+  it('klima čestice', async () => {
+    const r = await app.inject(`/api/parcels/${ID}/climate`);
+    expect(r.statusCode).toBe(200);
+    expect(r.json().climate.year.sunny).toBeGreaterThan(100);
   });
   it('more se vraća samo uz obalu', async () => {
     expect((await app.inject(`/api/parcels/${ID}/climate`)).json().sea).toBeNull();

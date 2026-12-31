@@ -63,13 +63,12 @@ function season(months: number[]) {
   const ok = months.map((x, i) => (x >= SWIM ? i : -1)).filter((i) => i >= 0);
   return ok.length ? [ok[0], ok[ok.length - 1]] as const : null;
 }
-export function SeaFacts({ sea, now }: { sea: SeaData; now: { temp: number; run: string } | null }) {
+export function SeaFacts({ sea }: { sea: SeaData }) {
   const t = useT(), s = season(sea.months);
   return (
     <section className="wx" id="wx-sea">
       <h2>{t('sea.title')}</h2>
       <p>{sea.distance_m < 50 ? t('sea.atCoast') : t('sea.distance', { d: fmtDistance(sea.distance_m) })}</p>
-      {now && <p className="big-fact"><b>{num(now.temp)} °C</b> {t('sea.now')}</p>}
       <MonthBars values={sea.months} kind="sea" text={(v) => String(Math.round(v))} label={t('sea.months')} />
       <p>{s && t('sea.swim', { n: SWIM, a: month(s[0], 'long'), b: month(s[1], 'long') })}</p>
       <p className="hint">{t('sea.note', { a: sea.period[0], b: sea.period[1] })}</p>

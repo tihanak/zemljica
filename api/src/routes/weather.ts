@@ -1,10 +1,9 @@
-/** Vrijeme i klima čestice: klima je iz datoteke (odmah), a prognoza i zrak dolaze izvana pa imaju svoj odgovor. */
+/** Klima čestice iz višegodišnjih prosjeka: temperatura, sunce, kiša, zrak, more, požar i poplava. */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { notFound } from '../lib/errors.js';
-import { limit } from '../lib/limit.js';
-import { airAt, climateAt, forecastAt, seaAt, seaNow } from '../lib/weather.js';
+import { climateAt, seaAt } from '../lib/weather.js';
 import { floodAt } from '../lib/flood.js';
 import { ensureCoast, terrainFor } from './insight.js';
 
@@ -33,15 +32,5 @@ export async function weatherRoutes(app: FastifyInstance) {
     const edge = await q<{ x: number; y: number }>('SELECT ST_X(d.geom) AS x, ST_Y(d.geom) AS y FROM parcel, ST_DumpPoints(geom) d WHERE id = $1 LIMIT 2000', [id]);
     const distance_m = await seaDistance(p), sea = distance_m == null ? null : seaAt(p.lat, p.lng);
     return { climate: climateAt(p.lat, p.lng, p.elevation), sea: sea && { ...sea, distance_m: distance_m! }, flood: floodAt([[p.lng, p.lat], ...edge.map((e): [number, number] => [e.x, e.y])]) };
-  });
-
-  app.get('/api/parcels/:id/weather', async (req) => {
-    limit(`weather:${req.ip}`, 60, 10 * 60_000);
-    const p = await place(Id.parse(req.params).id);
-    const quiet = (what: string) => (e: unknown) => { req.log.warn({ err: e }, what); return null; };
-    const near = (await seaDistance(p)) != null;
-    const [forecast, air, sea] = await Promise.all([forecastAt(p.lat, p.lng, p.elevation).catch(quiet('prognoza')), airAt(p.lat, p.lng).catch(quiet('kvaliteta zraka')),
-      near ? seaNow(p.lat, p.lng).catch(quiet('more')) : null]);
-    return { forecast, air, sea };
   });
 }

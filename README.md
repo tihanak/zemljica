@@ -28,7 +28,7 @@ Mobilna web aplikacija (PWA): otvoriš katastarsku kartu na terenu, dodirneš č
 | Zamjena uz prodaju (cijena ostaje obavezna), filtar „moguća zamjena" (migracija 015) | gotovo |
 | Oznaka „Potpuni podaci": vlasnik vidi što još nedostaje, kupac vidi oznaku; uvjeti su u `web/src/lib/complete.ts` i ne ovise o provjeri vlasništva | gotovo |
 | Kalkulator poreza (kupnja, zamjena, PDV) i kalkulator KIG/KIS, vodiči na hrvatskom i engleskom; tekstovi, izvori i datum provjere u `web/src/content/guides.ts`, stope u `web/src/lib/calc.ts` | gotovo; pravila provjerena 27. 12. 2026. |
-| „Vrijeme i klima” uz svaku česticu i u oglasu: prognoza za 7 dana, kvaliteta zraka i pelud, sunčani i kišni dani, temperatura po mjesecima, mraz, toplina za vinovu lozu, vjetar (vidi „Vrijeme i klima” niže) | gotovo |
+| „Vrijeme i klima” uz svaku česticu i u oglasu, u prosjecima: kvaliteta zraka, solarni paneli, temperatura mora, opasnost od požara, pretraga po klimi, sunčani i kišni dani, temperatura po mjesecima, mraz, toplina za vinovu lozu, vjetar (vidi „Vrijeme i klima” niže) | gotovo |
 | Besplatan osnovni oglas | gotovo; pretplata ostaje u kodu, uključuje se s `SUBSCRIPTIONS_ENABLED=true` |
 | Spremljene čestice, HR/EN sučelje, rad kao instalirana aplikacija (PWA) | gotovo |
 | Obavijesti e-mailom | samo zapis u log |
@@ -118,12 +118,15 @@ Svi izvori dopuštaju komercijalnu uporabu uz navođenje izvora (piše na dnu za
 | --- | --- | --- |
 | Klima 1996.–2025. (temperatura, mraz, sunce, kiša, vjetar) | ERA5-Land i ERA5, Copernicus | unaprijed izračunato u `api/data/climate-hr.json`, skripte u `tools/klima/` |
 | Prosjek zraka 2024.–2026. | CAMS Europe, Copernicus | isto |
-| Prognoza za 7 dana | ECMWF IFS, 9 km, CC BY 4.0 | poslužitelj čita `openmeteo.s3.amazonaws.com` i pamti odgovor 1 sat |
-| Zrak i pelud sada | CAMS Europe, 11 km | isto |
+| Temperatura mora 2023.–2026. | Copernicus Marine, 1/12° | isto; prikazuje se do 15 km od obale |
+| Opasnost od požara | indeks FWI iz ERA5 i ERA5-Land, raslinje iz ESA WorldCover 2021 (CC BY 4.0) | isto, raslinje u `api/data/cover-hr.bin.gz`; ocjena mala, srednja ili velika naša je |
+| Solarni paneli | zračenje ERA5; cijene, tarife i pravila otkupa u `web/src/lib/solar.ts` | računa se u aplikaciji; **cijene struje vrijede do 31. 3. 2027. pa ih tada provjeriti** |
+| Poplave rijeka | karta opasnosti JRC-a (Copernicus EMS) | čitač je spreman (`api/src/lib/flood.ts`), a dok nema `api/data/flood-hr.bin.gz` prikazuje se samo poveznica na službenu kartu Hrvatskih voda |
 
 - Besplatni API Open-Meteo (`api.open-meteo.com`) **ne** smije se koristiti u komercijalnoj aplikaciji. Zato čitamo njihovo javno AWS spremište, koje je pod CC BY 4.0.
-- Spremište nema jamstvo dostupnosti. Ako stane ili je izračun prestar (prognoza 36 h, zrak 60 h), aplikacija javlja da podataka trenutačno nema, a klima i dalje radi. Drugi izvor može se zadati s `METEO_URL`.
-- Čitač `@openmeteo/file-reader` ima licencu GPL-2.0. Koristi se samo na poslužitelju; ne stavljati ga u `web/`, jer bi se time distribuirao s aplikacijom.
+- Prikazuju se samo višegodišnji prosjeci, bez prognoze i trenutačnih mjerenja (Tihanina odluka 31. 12. 2026.). Poslužitelj zato ništa ne dohvaća izvana.
+- Pretraga po klimi: `everywhere: true` traži po cijeloj Hrvatskoj, ali samo čestice s oglasom.
+- Solarni paneli odstupaju od PVGIS-a oko 5 %, a u Gorskom kotaru do 10 %.
 - Točnost: Varaždin 11,6 °C, 870 mm i 117 kišnih dana, a postaja za 1991.–2020. ima 11,7 °C, 866 mm i 116 dana. Slabije je uz samu obalu (1 do 2 °C prehladno, zato se ondje ne prikazuju vrući dani) i za buru. Osunčanost modela u gorju je previsoka, pa je prostorno ispravljena prema godišnjim satima 20 postaja.
 
 ## Podaci i pravila

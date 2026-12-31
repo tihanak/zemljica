@@ -591,30 +591,8 @@ button.link { background: none; border: 0; padding: 0; color: var(--ink); text-d
 .wx .facts b { display: block; }
 .wx.hint a { text-underline-offset: 3px; }
 .weather-open { margin-top: 16px; }
-.wx-now { display: flex; align-items: center; gap: 14px; }
-.wx-now b { display: block; font: 800 40px/1 var(--font-display); }
-.wx-days { list-style: none; }
-.wx-days li { display: grid; grid-template-columns: 82px 28px 50px 30px 1fr 32px; gap: 4px 6px; align-items: center; padding: 9px 0; border-top: 1px solid var(--hedge); font-variant-numeric: tabular-nums; }
-.wx-days .d { font-weight: 700; white-space: nowrap; }
-.wx-days .mm { font-size: 14px; white-space: nowrap; }
-.wx-days .lo { text-align: right; color: var(--soft); }
-.wx-days .hi { font-weight: 700; }
-.wx-days small { grid-column: 1 / -1; font-size: 14px; }
 .wx .track { position: relative; height: 8px; border-radius: 4px; background: var(--road); }
 .wx .track i { position: absolute; top: 0; bottom: 0; left: 0; min-width: 8px; border-radius: 4px; background: var(--ink); }
-.sky { flex: none; }
-.sky .s { fill: #FFC91F; stroke: #8a6200; stroke-width: 1; }
-.sky .r { fill: none; stroke: #8a6200; stroke-width: 1.8; stroke-linecap: round; }
-.sky .c { fill: #dbe2e6; stroke: var(--soft); stroke-width: 1.2; }
-.sky .w { fill: none; stroke: #2B5FA8; stroke-width: 2; stroke-linecap: round; }
-.sky .dots { stroke-width: 2.6; }
-.aqi { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; }
-.aqi i { height: 12px; border-radius: 2px; background: var(--road); }
-.aqi .on { background: #25985A; }
-.aqi .on[data-level="1"] { background: #7A9B12; }
-.aqi .on[data-level="2"] { background: #C78A00; }
-.aqi .on[data-level="3"] { background: #D4342C; }
-.aqi .on[data-level="4"], .aqi .on[data-level="5"] { background: #8C1F56; }
 .air-years { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
 .air-row { display: grid; grid-template-columns: 52px 1fr 78px; gap: 10px; align-items: center; }
 .air-row b { justify-content: flex-end; gap: 4px; font-variant-numeric: tabular-nums; }
@@ -654,4 +632,4 @@ button.link { background: none; border: 0; padding: 0; color: var(--ink); text-d
 .risk em[data-level="1"]::before { background: #C78A00; }
 .risk em[data-level="2"]::before { background: var(--alert); }
 .risk small + small { margin-top: 4px; }
-@media (max-width: 359px) { .solar-form { grid-template-columns: 1fr; } .months.still .plot-col em { font-size: 11px; letter-spacing: -.02em; } .wx-days li { grid-template-columns: 74px 26px 46px 28px 1fr 30px; gap: 4px; } .wx .tabs button { font-size: 14px; } .rose { align-items: flex-start; } .rose svg { width: 104px; } }
+@media (max-width: 359px) { .solar-form { grid-template-columns: 1fr; } .months.still .plot-col em { font-size: 11px; letter-spacing: -.02em; } .wx .tabs button { font-size: 14px; } .rose { align-items: flex-start; } .rose svg { width: 104px; } }
