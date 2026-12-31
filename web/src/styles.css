@@ -640,4 +640,18 @@ button.link { background: none; border: 0; padding: 0; color: var(--ink); text-d
 .rose path { fill: color-mix(in srgb, var(--ink), transparent 60%); }
 .rose path.on { fill: var(--ink); }
 .rose text { font: 700 11px var(--font-sans); fill: var(--soft); text-anchor: middle; }
-@media (max-width: 359px) { .wx-days li { grid-template-columns: 74px 26px 46px 28px 1fr 30px; gap: 4px; } .wx .tabs button { font-size: 14px; } .rose { align-items: flex-start; } .rose svg { width: 104px; } }
+.wx-nav { display: flex; flex-wrap: wrap; gap: 8px; }
+.wx-nav button { min-height: 44px; padding: 0 14px; border: 2px solid var(--ink); border-radius: 999px; background: var(--white); color: var(--ink); font: 600 15px/1 var(--font-sans); cursor: pointer; }
+.months .col { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-bottom: 6px; font-size: 12px; min-width: 0; }
+.months.sea .plot-col i { background: #2B5FA8; border-radius: 4px 4px 0 0; }
+.solar-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.solar-form .label { display: flex; flex-direction: column; gap: 4px; align-items: stretch; font-weight: 600; font-size: 14px; }
+.solar-form .wide { grid-column: 1 / -1; }
+.solar-form select { width: 100%; min-width: 0; min-height: 46px; padding: 0 10px; font-size: 16px; border: 1.5px solid var(--soft); border-radius: 4px; background-color: var(--white); }
+.lines .risk { align-items: flex-start; }
+.risk em { display: block; font-style: normal; font-weight: 700; }
+.risk em::before { content: ''; display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; background: #25985A; }
+.risk em[data-level="1"]::before { background: #C78A00; }
+.risk em[data-level="2"]::before { background: var(--alert); }
+.risk small + small { margin-top: 4px; }
+@media (max-width: 359px) { .solar-form { grid-template-columns: 1fr; } .months.still .plot-col em { font-size: 11px; letter-spacing: -.02em; } .wx-days li { grid-template-columns: 74px 26px 46px 28px 1fr 30px; gap: 4px; } .wx .tabs button { font-size: 14px; } .rose { align-items: flex-start; } .rose svg { width: 104px; } }

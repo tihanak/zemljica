@@ -10,6 +10,7 @@ import { api, DEMO, type Parcel } from '../lib/api';
 import { isUnit } from '../lib/land';
 import { Icon } from './Icon';
 import { Panel } from './ParcelInsights';
+import { Risks, SeaFacts, Solar, type FireData, type FloodData, type SeaData } from './SiteFacts';
 
 type Sky = 'sun' | 'partly' | 'cloud' | 'rain' | 'snow';
 type Pollutant = 'pm2_5' | 'pm10' | 'no2' | 'o3' | 'so2';
@@ -20,7 +21,9 @@ export interface Climate {
   frost: { last: number | null; last_late: number | null; first: number | null };
   wind: { speed: number; from: number[] };
   air: { period: [number, number]; pm2_5: number; pm10: number; no2: number } | null;
+  radiation: number[]; fire: FireData;
 }
+interface Place { climate: Climate | null; sea: SeaData | null; flood: FloodData | null }
 interface Forecast { run: string; now: { temp: number; sky: Sky; wind_kmh: number }; days: { date: string; min: number; max: number; rain_mm: number; sky: Sky; wind_kmh: number; gust_kmh: number; wind_from: number }[] }
 interface Air { run: string; level: number; worst: Pollutant; values: Record<Pollutant, number>; pollen: { kind: string; grains: number }[] }
 
@@ -32,12 +35,12 @@ const dayName = (doy: number) => new Date(2025, 0, doy).toLocaleDateString(local
 const LIMIT_2030 = { pm2_5: 10, pm10: 20, no2: 20 } as const;
 const GUSTY = 60;
 
-function useClimate(id: number) {
-  const [c, setC] = useState<Climate | null | undefined>(undefined);
+function usePlace(id: number) {
+  const [c, setC] = useState<Place | undefined>(undefined);
   useEffect(() => {
     let on = true;
     setC(undefined);
-    api<{ climate: Climate | null }>(`/api/parcels/${id}/climate`).then((r) => on && setC(r.climate)).catch(() => on && setC(null));
+    api<Place>(`/api/parcels/${id}/climate`).then((r) => on && setC(r)).catch(() => on && setC({ climate: null, sea: null, flood: null }));
     return () => { on = false; };
   }, [id]);
   return c;
@@ -46,7 +49,7 @@ function useClimate(id: number) {
 /** Ulaz iz oglasa: četiri brojke i gumb za sve ostalo. */
 export function WeatherSummary({ parcel }: { parcel: Parcel }) {
   const t = useT();
-  const c = useClimate(parcel.id);
+  const c = usePlace(parcel.id)?.climate;
   const [open, setOpen] = useState(false);
   if (c === null) return null;
   return (
@@ -64,13 +67,14 @@ export function WeatherSummary({ parcel }: { parcel: Parcel }) {
   );
 }
 
+interface Live { forecast: Forecast | null; air: Air | null; sea: { temp: number; run: string } | null }
 export function Weather({ parcel: p, onClose }: { parcel: Parcel; onClose: () => void }) {
   const t = useT();
-  const c = useClimate(p.id);
-  const [w, setW] = useState<{ forecast: Forecast | null; air: Air | null } | null>(null);
+  const place = usePlace(p.id), c = place?.climate;
+  const [w, setW] = useState<Live | null>(null);
   useEffect(() => {
     let on = true;
-    api<{ forecast: Forecast | null; air: Air | null }>(`/api/parcels/${p.id}/weather`).then((r) => on && setW(r)).catch(() => on && setW({ forecast: null, air: null }));
+    api<Live>(`/api/parcels/${p.id}/weather`).then((r) => on && setW(r)).catch(() => on && setW({ forecast: null, air: null, sea: null }));
     return () => { on = false; };
   }, [p.id]);
   const snapshot = w?.forecast?.run ?? w?.air?.run;
@@ -78,11 +82,16 @@ export function Weather({ parcel: p, onClose }: { parcel: Parcel; onClose: () =>
     <Panel title={t('weather.title')} onClose={onClose}>
       {c && <p>{t('weather.place', { m: num(c.elevation) })}</p>}
       {DEMO && snapshot && <p className="demo-note" role="note">{t('weather.demo', { date: new Date(snapshot).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' }) })}</p>}
-      <section className="wx">
+      <nav className="wx-nav" aria-label={t('weather.jump')}>
+        {(['forecast', 'air', 'climate', 'solar', 'sea', 'risk'] as const).filter((k) => (k === 'sea' ? place?.sea : k === 'forecast' || k === 'air' || c)).map((k) => (
+          <button key={k} onClick={() => document.getElementById(`wx-${k}`)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>{t(`weather.nav.${k}`)}</button>
+        ))}
+      </nav>
+      <section className="wx" id="wx-forecast">
         <h2>{t('weather.forecast')}</h2>
         {!w ? <p>{t('common.loading')}</p> : w.forecast ? <ForecastRows f={w.forecast} /> : <p className="hint">{t('weather.noForecast')}</p>}
       </section>
-      <section className="wx">
+      <section className="wx" id="wx-air">
         <h2>{t('weather.air')}</h2>
         {!w ? <p>{t('common.loading')}</p> : w.air ? <AirNow a={w.air} /> : <p className="hint">{t('weather.noAir')}</p>}
         {c?.air && <AirYears a={c.air} />}
@@ -92,6 +101,9 @@ export function Weather({ parcel: p, onClose }: { parcel: Parcel; onClose: () =>
         <ClimateMonths c={c} />
         {!(p.listing && isUnit(p.listing.land_type)) && <Growing c={c} />}
         <Wind c={c} />
+        <Solar radiation={c.radiation} temp={c.months.map((m) => m.mean)} lat={p.lat} />
+        {place?.sea && <SeaFacts sea={place.sea} now={w?.sea ?? null} />}
+        <Risks fire={c.fire} flood={place?.flood ?? null} />
         <section className="wx">
           <h2>{t('weather.change')}</h2>
           <p>{t('weather.warmer', { n: num(c.year.warming, 1), a: c.ref[0], b: c.ref[1] })}</p>
@@ -99,6 +111,7 @@ export function Weather({ parcel: p, onClose }: { parcel: Parcel; onClose: () =>
       </>}
       <section className="wx hint">
         <p>{t('weather.note')}{c?.coastal && ` ${t('weather.coast')}`}</p>
+        {c && <p>{t('weather.sourceMore')}{place?.sea && ` ${t('sea.source')}`}{place?.flood && ` ${t('flood.source')}`}</p>}
         {c && <p>{t('weather.sourceClimate', { a: c.period[0], b: c.period[1], year: new Date().getFullYear() })}</p>}
         <p>{t('weather.sourceForecast')} <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather data by Open-Meteo.com</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.</p>
       </section>
@@ -180,7 +193,7 @@ function ClimateMonths({ c }: { c: Climate }) {
   const top = Math.max(...c.months.map((x) => x.max)), low = Math.min(0, ...c.months.map((x) => x.min)), span = top - low;
   const days = (x: Month) => (metric === 'sun' ? x.sunny : x.rain_days);
   return (
-    <section className="wx">
+    <section className="wx" id="wx-climate">
       <h2>{t('weather.climate')}</h2>
       <p className="hint">{t('weather.climatePeriod', { a: c.period[0], b: c.period[1] })}</p>
       <div className="tabs" role="group" aria-label={t('weather.climate')}>

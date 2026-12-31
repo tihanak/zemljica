@@ -652,8 +652,8 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
   }
   // klima je izračun za isječak, a prognoza i zrak su snimka s datumom izvoza (npm run export:weather -w api)
   if ((m = P.match(/^\/api\/parcels\/\d+\/(climate|weather)$/))) {
-    const { climate, forecast, air } = await fetch(`${BASE}demo/vrijeme.json`).then((r) => r.json());
-    return out(m[1] === 'climate' ? { climate } : { forecast, air });
+    const { climate, forecast, air, flood } = await fetch(`${BASE}demo/vrijeme.json`).then((r) => r.json());
+    return out(m[1] === 'climate' ? { climate, sea: null, flood: flood ?? null } : { forecast, air, sea: null });
   }
   if ((m = P.match(/^\/api\/parcels\/(\d+)\/nearby$/))) {
     // PROBNI sadržaji (izmišljene točke), da se okolica može isprobati
@@ -697,7 +697,11 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       target = variants(maskOf(local(f)));
     } else if (q.shape?.length >= 3) target = variants(maskOf([[[...q.shape, q.shape[0]]]]));
     const near = q.near ?? (q.drive ? { lng: q.drive.lng, lat: q.drive.lat, radiusM: q.drive.minutes * 1750 } : null);
-    if (!near && !q.koIds?.length && !q.bbox && !q.area) throw err(400, 'Odaberi mjesto, katastarsku općinu ili dio karte');
+    if (!near && !q.koIds?.length && !q.bbox && !q.area && !q.everywhere) throw err(400, 'Odaberi mjesto, katastarsku općinu ili dio karte');
+    // klima je u pregledu jedna za cijeli isječak oko Varaždina
+    const wish = q.minSunHours ?? q.maxFrostDays ?? q.maxRainDays ?? q.maxHotDays;
+    const year = wish != null || q.sort === 'sunny' ? (await fetch(`${BASE}demo/vrijeme.json`).then((r) => r.json())).climate.year : null;
+    if (year && !(year.sun_hours >= (q.minSunHours ?? 0) && year.frost_days <= (q.maxFrostDays ?? 366) && year.rain_days <= (q.maxRainDays ?? 366) && year.hot_days <= (q.maxHotDays ?? 366))) return out({ total: 0, capped: false, items: [] });
     // OpenStreetMap u pregledu nema: PROBNE točke sadržaja i vrijeme vožnje iz zračne udaljenosti
     const pois = q.amenities ? await probePois() : null;
     const ring = q.area ? [...q.area, q.area[0]] as [number, number][] : null;
@@ -724,7 +728,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       if (q.landTypes?.length && !q.landTypes.includes(l?.land_type ?? landTypeFor(built ? 'kuca' : 'zemljiste', pr.use))) return false;
       if (q.maxSlope != null && !(pr.sl != null && pr.sl <= q.maxSlope)) return false;
       if (q.aspect && pr.asp != null) { const [lo, hi] = ASP[q.aspect]; if (lo > hi ? !(pr.asp >= lo || pr.asp < hi) : !(pr.asp >= lo && pr.asp < hi)) return false; }
-      if ((q.listedOnly || deal === 'najam' || q.maxPrice != null || q.minLiving != null || q.maxLiving != null || q.minRooms != null || q.exchange) && !l) return false;
+      if ((q.listedOnly || q.everywhere || deal === 'najam' || q.maxPrice != null || q.minLiving != null || q.maxLiving != null || q.minRooms != null || q.exchange) && !l) return false;
       if (q.maxPrice != null && l!.price_eur > q.maxPrice) return false;
       if (q.maxPricePerM2 != null && (!l || !(l.price_eur / (listingArea(l, pr.a) ?? 0) <= q.maxPricePerM2))) return false;
       if (q.minWidth != null && !((pr.w ?? 0) >= q.minWidth)) return false;
@@ -747,7 +751,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
       return { f, id: f.properties.id, broj: f.properties.broj, area_m2: f.properties.a, ko: f.properties.ko, ko_name: '', use: f.properties.use || null,
         land_type: l?.land_type ?? landTypeFor(built ? 'kuca' : 'zemljiste', f.properties.use), built, lng: c[0], lat: c[1], slope_pct: f.properties.sl ?? null, aspect_deg: f.properties.asp ?? null,
         distance_m: near ? Math.round(distance(c, [near.lng, near.lat])) : null, listing: l ? { id: l.id, title: l.title, deal: l.deal, price_eur: l.price_eur, property: l.property, more: l.more } : null, score: undefined as number | undefined,
-        width_m: f.properties.w ?? null, length_m: f.properties.l ?? null, axis: f.properties.ax ?? null,
+        climate: year ?? undefined, width_m: f.properties.w ?? null, length_m: f.properties.l ?? null, axis: f.properties.ax ?? null,
         // PROBNO: vožnja ~45 km/h po cestama koje su oko 1,3 puta dulje od zračne crte
         minutes: q.drive ? Math.round((distance(c, [q.drive.lng, q.drive.lat]) * 1.3) / 750) : undefined };
     }).filter((x) => (!near || x.distance_m! <= near.radiusM) && (!q.drive || x.minutes! <= q.drive.minutes));
@@ -761,7 +765,7 @@ export async function demoApi<T>(path: string, opts: { method?: string; body?: a
         small: (a, c) => a.area_m2 - c.area_m2, large: (a, c) => c.area_m2 - a.area_m2,
         near: (a, c) => (a.distance_m ?? 0) - (c.distance_m ?? 0), cheap: (a, c) => (a.listing?.price_eur ?? Infinity) - (c.listing?.price_eur ?? Infinity),
       };
-      items.sort(by[sort]);
+      items.sort(by[sort] ?? by.best);
     }
     const page = items.slice(q.offset ?? 0, (q.offset ?? 0) + (q.limit ?? 20));
     for (const x of page) x.ko_name = await koName(x.ko);
